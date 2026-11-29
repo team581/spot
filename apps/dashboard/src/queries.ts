@@ -26,16 +26,17 @@ type Edit = (overrides: Overrides) => Overrides;
  * The mutation's error holds the service's reason when the merged config would be invalid.
  */
 export function useEditOverrides() {
-	const configKey = $api.queryOptions('get', '/api/config').queryKey;
+	const config = $api.queryOptions('get', '/api/config');
 	const mutation = useMutation({
 		mutationFn: async (edit: Edit) => {
+			const { overrides } = await queryClient.query({ ...config, staleTime: 'static' });
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The backend returns JSON overrides validated against the robot config schema.
-			const current = (queryClient.getQueryData<{ overrides: object }>(configKey)?.overrides ?? {}) as Overrides;
+			const current = overrides as Overrides;
 			const response = await client.PUT('/api/config/overrides', { body: edit(current) });
 			return response.data;
 		},
 		onSuccess: (view) => {
-			queryClient.setQueryData(configKey, view);
+			queryClient.setQueryData(config.queryKey, view);
 			void queryClient.invalidateQueries({ queryKey: $api.queryOptions('get', '/api/status').queryKey });
 			void queryClient.invalidateQueries({ queryKey: $api.queryOptions('get', '/api/devices').queryKey });
 		},
@@ -44,11 +45,11 @@ export function useEditOverrides() {
 	return {
 		...mutation,
 		/** Sets each `[path, value]` pair; `null` removes the key from the robot config. */
-		set: (changes: [string[], Json][], options?: { onSettled?: () => void }) => {
+		set: (changes: [string[], Json][], options?: { onSuccess?: () => void; onSettled?: () => void }) => {
 			const edit: Edit = (overrides) =>
 				changes.reduce((next, [path, value]) => setOverride(next, path, value), overrides);
-			const onSettled = options?.onSettled;
-			if (!onSettled) {
+			const { onSuccess, onSettled } = options ?? {};
+			if (!onSuccess && !onSettled) {
 				mutation.mutate(edit);
 				return;
 			}
@@ -56,10 +57,11 @@ export function useEditOverrides() {
 			void (async () => {
 				try {
 					await mutation.mutateAsync(edit);
+					onSuccess?.();
 				} catch {
 					// The mutation already reports the error in its state.
 				} finally {
-					onSettled();
+					onSettled?.();
 				}
 			})();
 		},
