@@ -336,37 +336,33 @@ impl Helper {
 
     async fn confirm(&mut self) -> Reply {
         self.expire().await?;
-        let pending =
-            self.pending.as_ref().ok_or("This network change expired or was already reverted")?;
+        if self.pending.is_none() {
+            return Err("This network change expired or was already reverted".into());
+        }
         let link = self.link().await?;
-        let ready = match pending.change.mode {
-            AddressMode::Static => {
-                link.addresses.contains(&format!("{}/{PREFIX}", pending.change.address))
-            }
-            AddressMode::Automatic => {
-                link.addresses.iter().any(|a| *a != self.settings.maintenance_address)
-            }
+        let (connection, checkpoint, previous) = {
+            let pending = self
+                .pending
+                .as_ref()
+                .ok_or("This network change expired or was already reverted")?;
+            confirm_ready(pending, &link, &self.settings.maintenance_address)?;
+            (pending.connection.clone(), pending.checkpoint.clone(), pending.previous.clone())
         };
-        if link.connection != pending.connection
-            || !link.connected
-            || !link.addresses.contains(&self.settings.maintenance_address)
-            || !ready
-        {
-            return Err("Wait for both the maintenance and robot addresses, or revert".into());
+        if let Err(error) = bus("CheckpointDestroy", "o", &[&checkpoint]).await {
+            let _ = self.expire().await;
+            return Err(error);
         }
         nm(&[
             "connection",
             "modify",
             "uuid",
-            &pending.connection,
+            &connection,
             "connection.id",
             SAVED,
             "connection.autoconnect",
             "yes",
         ])
         .await?;
-        bus("CheckpointDestroy", "o", &[&pending.checkpoint]).await?;
-        let previous = pending.previous.clone();
         self.pending = None;
         self.delete_owned(&previous).await?;
         self.status().await
@@ -388,6 +384,26 @@ impl Helper {
             Request::Revert => self.revert().await,
         }
     }
+}
+
+fn confirm_ready(pending: &Pending, link: &Link, maintenance: &str) -> Result<(), &'static str> {
+    let ready = match pending.change.mode {
+        AddressMode::Static => {
+            link.addresses.contains(&format!("{}/{PREFIX}", pending.change.address))
+        }
+        AddressMode::Automatic => true,
+    };
+    if link.connection != pending.connection
+        || !link.connected
+        || !link.addresses.iter().any(|a| a == maintenance)
+        || !ready
+    {
+        return Err(match pending.change.mode {
+            AddressMode::Static => "Wait for both the maintenance and robot addresses, or revert",
+            AddressMode::Automatic => "Wait for the maintenance address, or revert",
+        });
+    }
+    Ok(())
 }
 
 fn inet(link: &Value) -> Vec<String> {
@@ -455,5 +471,30 @@ mod tests {
         assert!(parse_host("127.0.0.1").is_err());
         assert_eq!(parse_address("172.17.0.1/16"), Ok(("172.17.0.1".parse().unwrap(), 16)));
         assert!(parse_address("10.5.81.11/31").is_err());
+    }
+
+    #[test]
+    fn automatic_confirm_requires_only_maintenance_address() {
+        let pending = Pending {
+            change: NetworkChange { mode: AddressMode::Automatic, address: String::new() },
+            connection: "trial".into(),
+            previous: "prev".into(),
+            checkpoint: "/cp/1".into(),
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        let link = Link {
+            connection: "trial".into(),
+            connected: true,
+            addresses: vec!["10.5.81.11/24".into()],
+            mode: AddressMode::Automatic,
+            address: String::new(),
+        };
+        assert!(confirm_ready(&pending, &link, "10.5.81.11/24").is_ok());
+
+        let static_pending = Pending {
+            change: NetworkChange { mode: AddressMode::Static, address: "10.5.81.12".into() },
+            ..pending
+        };
+        assert!(confirm_ready(&static_pending, &link, "10.5.81.11/24").is_err());
     }
 }
