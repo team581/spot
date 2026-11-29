@@ -51,6 +51,7 @@ void test('malformed configs give readable errors naming the bad key', () => {
 		'[cameras.front]\ncontrols = { gain = true }': /must be a string or number[^]*cameras\.front\.controls\.gain/,
 		'[cameras.front]\ncontrols = { gain = {} }': /must be a string or number[^]*cameras\.front\.controls\.gain/,
 		'[cameras.front]\nmode = "1280x800"': /must look like 1280x800@120[^]*cameras\.front\.mode/,
+		'[cameras.front]\nmode = "0x800@120"': /must look like 1280x800@120[^]*cameras\.front\.mode/,
 		'[cameras.front]\nmount = { pitch_deg = 10 }': /Unrecognized key: "pitch_deg"[^]*cameras\.front\.mount/,
 		'[cameras.front]\nmount = { x = "0.3" }': /expected number[^]*cameras\.front\.mount\.x/,
 		'[cameras.front]\nmount = { x = inf }': /cameras\.front\.mount\.x/,

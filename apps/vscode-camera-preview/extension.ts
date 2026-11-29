@@ -3,26 +3,37 @@ import { basename, dirname, join } from 'node:path';
 import { promises as fs, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { parseConfig } from './config';
-import type { PreviewCamera } from './config';
-import { renderWebview } from './webview';
+import { createConfigLoader, renderWebview } from './webview';
 
 const configName = 'spot.toml';
+const pathKey = (fsPath: string) => (process.platform === 'win32' ? fsPath.toLowerCase() : fsPath);
 
 export function activate(context: vscode.ExtensionContext) {
 	const panels = new Map<string, vscode.WebviewPanel>();
 	const suppressed = new Set<string>();
+	context.subscriptions.push({
+		dispose: () => {
+			for (const panel of panels.values()) {
+				panel.dispose();
+			}
+		},
+	});
 	function open(uri?: vscode.Uri, automatic = false) {
 		uri ??= vscode.window.activeTextEditor?.document.uri;
 		if (!uri || uri.scheme !== 'file' || basename(uri.fsPath) !== configName || !vscode.workspace.isTrusted) {
 			return;
 		}
 		const config = uri.fsPath;
-		if (automatic && suppressed.has(config)) {
+		const key = pathKey(config);
+		if (automatic && suppressed.has(key)) {
 			return;
 		}
-		if (panels.has(config)) {
+		if (!automatic) {
+			suppressed.delete(key);
+		}
+		if (panels.has(key)) {
 			if (!automatic) {
-				panels.get(config)!.reveal(vscode.ViewColumn.Beside, true);
+				panels.get(key)!.reveal(vscode.ViewColumn.Beside, true);
 			}
 			return;
 		}
@@ -35,35 +46,32 @@ export function activate(context: vscode.ExtensionContext) {
 				localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
 			},
 		);
-		panels.set(config, panel);
+		panels.set(key, panel);
 		const nonce = randomBytes(16).toString('hex');
 		const asset = (name: string) =>
 			panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', name)).toString();
-		panel.webview.html = renderWebview(readFileSync(join(context.extensionPath, 'media/preview.html'), 'utf8'), {
-			cspSource: panel.webview.cspSource,
-			nonce,
-			script: asset('preview.bundle.js'),
-			stylesheet: asset('preview.css'),
-		});
-		let disposed = false;
-		let latest: PreviewCamera[] | undefined;
-		const status = (text: string) => !disposed && void panel.webview.postMessage({ status: text });
-		async function load() {
-			try {
-				latest = parseConfig(await fs.readFile(config, 'utf8'));
-				const dirty = vscode.workspace.textDocuments.some((d) => d.uri.fsPath === config && d.isDirty);
-				if (!disposed) {
-					void panel.webview.postMessage({
-						cameras: latest,
-						status: dirty ? `Unsaved changes · showing saved ${configName}` : `Current · saved ${configName}`,
-					});
-				}
-			} catch (error) {
-				status(
-					`${latest ? 'Showing last valid preview' : `Cannot preview ${configName}`} · ${error instanceof Error ? error.message : String(error)}`,
-				);
-			}
+		try {
+			panel.webview.html = renderWebview(readFileSync(join(context.extensionPath, 'media/preview.html'), 'utf8'), {
+				cspSource: panel.webview.cspSource,
+				nonce,
+				script: asset('preview.bundle.js'),
+				stylesheet: asset('preview.css'),
+			});
+		} catch (error) {
+			panels.delete(key);
+			panel.dispose();
+			throw error;
 		}
+		let disposed = false;
+		const status = (text: string) => !disposed && void panel.webview.postMessage({ status: text });
+		const load = createConfigLoader({
+			configName,
+			isDirty: () => vscode.workspace.textDocuments.some((d) => pathKey(d.uri.fsPath) === key && d.isDirty),
+			isDisposed: () => disposed,
+			parse: parseConfig,
+			post: (message) => void panel.webview.postMessage(message),
+			read: () => fs.readFile(config, 'utf8'),
+		});
 		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dirname(config), configName));
 		const subscriptions = [
 			watcher,
@@ -71,7 +79,7 @@ export function activate(context: vscode.ExtensionContext) {
 			watcher.onDidCreate(load),
 			watcher.onDidDelete(load),
 			vscode.workspace.onDidChangeTextDocument(({ document }) => {
-				if (document.uri.fsPath !== config) {
+				if (pathKey(document.uri.fsPath) !== key) {
 					return;
 				}
 				// Saving reloads through the watcher; reverting needs a reload to clear the unsaved status.
@@ -90,8 +98,8 @@ export function activate(context: vscode.ExtensionContext) {
 		panel.onDidDispose(() => {
 			disposed = true;
 			subscriptions.forEach((s) => s.dispose());
-			panels.delete(config);
-			suppressed.add(config);
+			panels.delete(key);
+			suppressed.add(key);
 		});
 	}
 	context.subscriptions.push(

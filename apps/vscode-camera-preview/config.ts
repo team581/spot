@@ -12,7 +12,7 @@ const cameraSchema = table
 			/** Capture mode as written, `WIDTHxHEIGHT@FPS`. */
 			mode: z
 				.string()
-				.regex(/^\d+x\d+@\d+$/, 'must look like 1280x800@120')
+				.regex(/^[1-9]\d*x[1-9]\d*@[1-9]\d*$/, 'must look like 1280x800@120')
 				.default('1280x800@120'),
 			controls: table
 				.pipe(
