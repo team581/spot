@@ -339,15 +339,21 @@ unsafe impl Send for Charuco {}
 
 impl Charuco {
     pub fn new(board: &Board) -> Result<Self, String> {
-        if !(board.marker_size > 0.0 && board.marker_size < board.square_size)
+        if !board.square_size.is_finite()
+            || !board.marker_size.is_finite()
+            || !(board.marker_size > 0.0 && board.marker_size < board.square_size)
             || board.squares_x < 3
             || board.squares_y < 3
         {
             return Err("Use at least 3x3 squares, with markers smaller than squares".into());
         }
         // Markers fill half the squares, so a board can't have more than twice the dictionary.
-        let markers = board.squares_x * board.squares_y / 2;
-        let available = board.dictionary.markers();
+        let Some(squares) = u64::from(board.squares_x).checked_mul(u64::from(board.squares_y))
+        else {
+            return Err("ChArUco board is too large".into());
+        };
+        let markers = squares / 2;
+        let available = u64::from(board.dictionary.markers());
         if markers > available {
             let dictionary = serde_json::to_value(board.dictionary).unwrap();
             let dictionary = dictionary.as_str().unwrap().to_uppercase();
@@ -419,10 +425,17 @@ impl Charuco {
                 255,
             )
         };
-        if status != 0 {
-            return Err(message(&error));
+        if status != 0 || png.is_null() || len == 0 {
+            // SAFETY: freeing a null pointer is a no-op; on 0 status with empty len `png` may
+            // still be owned by the caller.
+            unsafe { spot_charuco_free_buffer(png) };
+            return Err(if status != 0 {
+                message(&error)
+            } else {
+                "Failed to encode ChArUco board PNG".into()
+            });
         }
-        // SAFETY: the shim allocated `len` bytes at `png`.
+        // SAFETY: the shim allocated `len > 0` bytes at non-null `png`.
         let bytes = unsafe { std::slice::from_raw_parts(png, len) }.to_vec();
         unsafe { spot_charuco_free_buffer(png) };
         Ok(bytes)
@@ -636,5 +649,14 @@ mod tests {
         image::imageops::overlay(&mut padded, &image, margin.into(), margin.into());
         let view = charuco.detect(padded.as_raw(), width, height).unwrap();
         assert_eq!(view.ids.len(), ((board.squares_x - 1) * (board.squares_y - 1)) as usize);
+    }
+
+    #[test]
+    fn rejects_non_finite_board_sizes_and_dimension_overflow() {
+        let inf_board = Board { square_size: f64::INFINITY, ..Board::default() };
+        assert!(Charuco::new(&inf_board).is_err());
+
+        let overflowing = Board { squares_x: 65_536, squares_y: 65_536, ..Board::default() };
+        assert!(Charuco::new(&overflowing).is_err());
     }
 }
