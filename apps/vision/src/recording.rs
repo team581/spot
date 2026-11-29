@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -69,6 +69,7 @@ struct State {
 enum Work {
     Frame { result: Box<FrameResult>, time_us: i64 },
     Tick,
+    Shutdown,
 }
 
 pub struct Recorder {
@@ -79,6 +80,9 @@ pub struct Recorder {
     buffer: PathBuf,
     state: Mutex<State>,
     work: SyncSender<Work>,
+    stopped: AtomicBool,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    merges: Mutex<Vec<std::thread::JoinHandle<()>>>,
     dropped: AtomicU64,
     status: Arc<RawChannel>,
     config: Arc<RawChannel>,
@@ -144,10 +148,13 @@ impl Recorder {
                 window: Window::default(),
             }),
             work,
+            stopped: AtomicBool::new(false),
+            thread: Mutex::new(None),
+            merges: Mutex::new(Vec::new()),
             dropped: AtomicU64::new(0),
         });
         let weak = Arc::downgrade(&recorder);
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("recorder".into())
             .spawn(move || {
                 let mut cameras = HashMap::new();
@@ -164,11 +171,42 @@ impl Recorder {
                                 tracing::warn!(dropped, "recording fell behind; skipped frames");
                             }
                         }
+                        Work::Shutdown => {
+                            recorder.flush_on_shutdown();
+                            break;
+                        }
                     }
                 }
             })
             .unwrap();
+        *recorder.thread.lock().unwrap() = Some(handle);
         recorder
+    }
+
+    /// Flushes any active enable recording and waits for background merges to finish.
+    pub fn shutdown(&self) {
+        self.stopped.store(true, Ordering::Release);
+        let _ = self.work.send(Work::Shutdown);
+        let thread = self.thread.lock().unwrap().take();
+        if let Some(thread) = thread {
+            let _ = thread.join();
+        }
+        let merges = std::mem::take(&mut *self.merges.lock().unwrap());
+        for handle in merges {
+            let _ = handle.join();
+        }
+    }
+
+    fn flush_on_shutdown(&self) {
+        let nt_now_us = self.nt.get().and_then(|nt| nt.server_time_us(monotonic_us()));
+        let mut state = self.state.lock().unwrap();
+        if let Some(finish) = state.window.finish_active(nt_now_us) {
+            let end_us = finish.end_us;
+            self.finish(&mut state, finish);
+            self.close_segment(&mut state, end_us);
+        } else {
+            self.close_segment(&mut state, nt_now_us.unwrap_or_else(monotonic_us));
+        }
     }
 
     pub fn set_clock(&self, nt: Arc<Nt>) {
@@ -235,6 +273,9 @@ impl Recorder {
 
     /// Queues frame data without making the camera wait for recording I/O.
     pub fn frame(&self, result: FrameResult) {
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let time_us = self.log_time(result.monotonic_us);
         if self.work.try_send(Work::Frame { result: Box::new(result), time_us }).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
@@ -331,6 +372,9 @@ impl Recorder {
 
     /// Schedules rotation behind the frames already queued for recording.
     pub fn tick(&self) {
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let _ = self.work.try_send(Work::Tick);
     }
 
@@ -416,7 +460,7 @@ impl Recorder {
             output = self.dir.join(format!("{name}_{n}.mcap"));
         }
         let dir = self.dir.clone();
-        std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             match merge(&inputs, &output, nanos(start_us), nanos(end_us)) {
                 Ok(()) => tracing::info!(recording = %output.display(), "saved recording"),
                 Err(error) => tracing::error!(%error, "could not save recording"),
@@ -424,6 +468,9 @@ impl Recorder {
             let _ = std::fs::remove_dir_all(staging);
             prune(&dir);
         });
+        let mut merges = self.merges.lock().unwrap();
+        merges.retain(|h| !h.is_finished());
+        merges.push(handle);
         self.rotate(state, end_us);
     }
 

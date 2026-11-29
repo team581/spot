@@ -151,6 +151,16 @@ impl Window {
             .map_or(now_us - PREROLL_US, |a| a.start_us.min(now_us - PREROLL_US));
         Decision { restart, finish, keep_from_us }
     }
+
+    /// Finishes an active recording immediately, for shutdown.
+    pub fn finish_active(&mut self, now_us: Option<i64>) -> Option<Finish> {
+        let end_us = now_us.unwrap_or(self.last_us);
+        self.active.take().map(|active| Finish {
+            start_us: active.start_us,
+            end_us,
+            name: active.name,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -230,5 +240,22 @@ mod tests {
         let practice = Fms { match_type: 0, ..fms(FMS_ATTACHED) };
         assert!(!practice.recording_name().starts_with("CAVAL"));
         assert!(!fms(0).recording_name().starts_with("CAVAL"));
+    }
+
+    #[test]
+    fn finish_active_flushes_in_progress_recording() {
+        let mut window = synced_window();
+        assert!(run(&mut window, 10, 12, ENABLED | FMS_ATTACHED).is_empty());
+        assert_eq!(
+            window.finish_active(Some(12 * S)),
+            Some(Finish { start_us: 5 * S, end_us: 12 * S, name: "CAVAL_Q12".into() })
+        );
+        assert_eq!(window.finish_active(Some(13 * S)), None);
+
+        assert!(run(&mut window, 14, 16, ENABLED | FMS_ATTACHED).is_empty());
+        assert_eq!(
+            window.finish_active(None),
+            Some(Finish { start_us: 9 * S, end_us: 15 * S, name: "CAVAL_Q12".into() })
+        );
     }
 }
