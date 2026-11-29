@@ -51,7 +51,7 @@ struct CameraChannels {
     image: Channel<CompressedImage>,
     detections: Arc<RawChannel>,
     charuco: Arc<RawChannel>,
-    last_image_us: Option<i64>,
+    last_image_monotonic_us: Option<i64>,
 }
 
 struct State {
@@ -263,7 +263,7 @@ impl Recorder {
                 "spot.Detections",
             ),
             charuco: json_channel(&self.context, &format!("/{name}/charuco"), "spot.Charuco"),
-            last_image_us: None,
+            last_image_monotonic_us: None,
         })
     }
 
@@ -325,10 +325,10 @@ impl Recorder {
         log_json(&channels.detections, &serde_json::to_vec(&message).unwrap(), time);
 
         let due = channels
-            .last_image_us
-            .is_none_or(|last| (time_us - last) as f64 >= 1e6 / IMAGE_FPS * 0.9);
+            .last_image_monotonic_us
+            .is_none_or(|last| (result.monotonic_us - last) as f64 >= 1e6 / IMAGE_FPS * 0.9);
         if due {
-            channels.last_image_us = Some(time_us);
+            channels.last_image_monotonic_us = Some(result.monotonic_us);
             channels.image.log_with_time(
                 &CompressedImage {
                     timestamp: timestamp(time_us),
@@ -688,5 +688,41 @@ mod tests {
         ];
         assert_eq!(messages, expected.map(|(topic, time)| (topic.to_string(), time)));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn images_keep_logging_after_backward_nt_time_jump() {
+        let dir = std::env::temp_dir().join(format!("spot-img-throttle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let recorder = Recorder::new(&dir);
+        let mut cameras = HashMap::new();
+        let frame = |monotonic_us| FrameResult {
+            camera: "front".into(),
+            monotonic_us,
+            jpeg: vec![0xff, 0xd8, 0xff, 0xd9],
+            width: 1280,
+            height: 800,
+            detections: Vec::new(),
+            used_tags: Vec::new(),
+            estimate: None,
+            charuco: None,
+        };
+
+        // Pre-sync frame at 1 hour Jetson monotonic uptime.
+        recorder.write_frame(&mut cameras, frame(3_600_000_000), 3_600_000_000);
+        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_000_000));
+
+        // 10 ms later, NT sync shifts log time backwards to roboRIO uptime (10 s).
+        // Too soon for next 30 FPS image, so monotonic timestamp stays unchanged.
+        recorder.write_frame(&mut cameras, frame(3_600_010_000), 10_010_000);
+        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_000_000));
+
+        // 40 ms after first frame, image logs despite negative NT time delta vs pre-sync.
+        recorder.write_frame(&mut cameras, frame(3_600_040_000), 10_040_000);
+        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_040_000));
+
+        recorder.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
