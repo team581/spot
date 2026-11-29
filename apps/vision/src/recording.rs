@@ -124,10 +124,25 @@ fn nanos(us: i64) -> u64 {
 impl Recorder {
     pub fn new(state_dir: &Path) -> Arc<Self> {
         let dir = state_dir.join("recordings");
-        let buffer = dir.join(".buffer");
+        let buffer = state_dir.join("recording-buffer");
         // Segments from a previous run have no usable index of times.
         let _ = std::fs::remove_dir_all(&buffer);
-        std::fs::create_dir_all(&buffer).expect("recordings directory");
+        let _ = std::fs::remove_dir_all(dir.join(".buffer"));
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".mcap.tmp"))
+                {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        std::fs::create_dir_all(&dir).expect("recordings directory");
+        std::fs::create_dir_all(&buffer).expect("recording buffer directory");
+        prune(&dir);
         let context = Context::new();
         let (work, receiver) = sync_channel(QUEUE_CAPACITY);
         let recorder = Arc::new(Recorder {
@@ -429,6 +444,7 @@ impl Recorder {
 
     fn rotate(&self, state: &mut State, now_us: i64) {
         self.close_segment(state, now_us);
+        prune(&self.dir);
         let path = self.buffer.join(format!("{:08}.mcap", state.next_segment));
         state.next_segment += 1;
         // JPEGs dominate and do not compress.
@@ -604,6 +620,9 @@ fn merge(
 /// Deletes the oldest recordings while the disk is fuller than `MAX_DISK_USAGE_PERCENT`.
 fn prune(dir: &Path) {
     let usage = || crate::system::disk_percent(dir);
+    if usage().is_none_or(|u| u <= MAX_DISK_USAGE_PERCENT) {
+        return;
+    }
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -776,5 +795,34 @@ mod tests {
 
         recorder.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recorder_isolates_buffer_dir_and_cleans_legacy_temp_files() {
+        let state = std::env::temp_dir().join(format!("spot-cleanup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let legacy = state.join("recordings/.buffer");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("00000000.mcap"), b"old").unwrap();
+        let stale_buffer = state.join("recording-buffer/00000000.mcap");
+        std::fs::create_dir_all(stale_buffer.parent().unwrap()).unwrap();
+        std::fs::write(&stale_buffer, b"old").unwrap();
+        let stale_tmp = state.join("recordings/match.mcap.tmp");
+        std::fs::write(&stale_tmp, b"partial").unwrap();
+        let keep = state.join("recordings/keep.mcap");
+        std::fs::write(&keep, b"good").unwrap();
+
+        let recorder = Recorder::new(&state);
+        assert_eq!(recorder.buffer, state.join("recording-buffer"));
+        assert!(recorder.buffer.is_dir());
+        assert!(!legacy.exists());
+        assert!(!stale_buffer.exists());
+        assert!(!stale_tmp.exists());
+        if crate::system::disk_percent(&state).is_none_or(|u| u <= MAX_DISK_USAGE_PERCENT) {
+            assert!(keep.exists());
+        }
+
+        recorder.shutdown();
+        let _ = std::fs::remove_dir_all(&state);
     }
 }
