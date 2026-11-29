@@ -80,6 +80,20 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   builder@linux-builder nix-collect-garbage
 '''
 
+[tasks.generate]
+description = "Regenerate Astro types, OpenAPI client, Protobuf bindings, and config schema"
+run = [
+  "pnpm --filter spot-docs exec astro sync",
+  "pnpm --filter spot-dashboard generate:api",
+  "pnpm --filter spot-dashboard generate:protobuf",
+  "pnpm --filter spot-docs generate:schema",
+]
+
+[tasks."generate:check"]
+description = "Verify generated files match their sources"
+depends = ["generate"]
+run = "git diff --exit-code -- apps/dashboard/src/api.gen.ts apps/dashboard/src/gen apps/docs/public/spot-config.schema.json"
+
 [tasks.check]
 description = "Run every format, lint, and type check"
 run = "hk check --all"

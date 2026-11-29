@@ -10,9 +10,11 @@ hooks {
           List(
             "camera-viewer",
             "dashboard",
+            "deps",
             "docs",
             "java-client",
             "nix",
+            "spot",
             "vision",
             "vscode-camera-preview",
           )
