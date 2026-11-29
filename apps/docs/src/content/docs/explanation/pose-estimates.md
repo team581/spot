@@ -75,12 +75,12 @@ Dropped frames are counted in the camera's status, and a camera that keeps dropp
 ## The detector
 
 Spot uses its own tag36h11 detector, borrowing ideas from NAPA and Team 971's CUDA detector.
-The camera's MJPEG frames are decoded on the Jetson's hardware JPEG engine, and the dense, per-pixel work runs on the GPU straight from that output.
+The camera's MJPEG frames are decoded to grayscale in parallel on the CPU (avoiding contention on the Jetson's shared NVJPG engine), and the dense, per-pixel work runs on the GPU.
 Only tag-shaped candidates reach the CPU for edge fitting and decoding.
 
 ```mermaid
 flowchart LR
-  jpeg[JPEG engine: decode] --> gpu[GPU: find candidates]
+  jpeg[CPU: decode JPEG] --> gpu[GPU: find candidates]
   gpu --> cpu[CPU: decode tags, solve pose]
 ```
 
