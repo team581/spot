@@ -18,7 +18,7 @@ in
         autoconnect-ports = 1;
         autoconnect-priority = 0;
       };
-      bridge.stp = true;
+      bridge.stp = false;
       ethernet.cloned-mac-address = "stable";
       ipv4 = {
         method = "auto";
