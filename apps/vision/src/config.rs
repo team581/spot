@@ -19,6 +19,7 @@ pub struct RobotConfig {
     pub ignored_tags: Vec<u32>,
     /// Cameras keyed by name. Names appear in NetworkTables topics.
     #[serde(default)]
+    #[schemars(extend("propertyNames" = { "pattern": "^[A-Za-z0-9_-]+$" }))]
     pub cameras: BTreeMap<String, CameraConfig>,
 }
 
@@ -26,10 +27,12 @@ pub struct RobotConfig {
 #[serde(deny_unknown_fields)]
 pub struct CameraConfig {
     /// USB serial number.
+    #[schemars(length(min = 1))]
     pub serial: String,
     /// USB port path, for example `1-2.2`. Only used to tell apart cameras that share a
     /// serial, which is the default for some cameras.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1))]
     pub port: Option<String>,
     /// Spot is not ready unless this camera is streaming and calibrated.
     #[serde(default)]
@@ -44,6 +47,7 @@ pub struct CameraConfig {
     pub mount: Mount,
     /// Calibrations keyed by resolution, for example `1280x800`.
     #[serde(default)]
+    #[schemars(extend("propertyNames" = { "pattern": r"^[1-9]\d*x[1-9]\d*$" }))]
     pub calibrations: BTreeMap<String, Calibration>,
 }
 
@@ -114,14 +118,19 @@ impl Mount {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Calibration {
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
     pub fx: f64,
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
     pub fy: f64,
+    #[schemars(range(min = 0.0))]
     pub cx: f64,
+    #[schemars(range(min = 0.0))]
     pub cy: f64,
     /// `[k1, k2, p1, p2, k3]`
     pub distortion: [f64; 5],
     /// RMS reprojection error of the calibration in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0.0))]
     pub rms: Option<f64>,
 }
 
@@ -199,7 +208,7 @@ impl utoipa::PartialSchema for Mode {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
         utoipa::openapi::ObjectBuilder::new()
             .schema_type(utoipa::openapi::schema::Type::String)
-            .pattern(Some(r"^\d+x\d+@\d+$"))
+            .pattern(Some(r"^[1-9]\d*x[1-9]\d*@[1-9]\d*$"))
             .examples(["1280x800@120"])
             .into()
     }
@@ -214,7 +223,7 @@ impl JsonSchema for Mode {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": r"^\d+x\d+@\d+$",
+            "pattern": r"^[1-9]\d*x[1-9]\d*@[1-9]\d*$",
             "description": "Capture mode as WIDTHxHEIGHT@FPS",
             "examples": ["1280x800@120"],
         })
@@ -251,18 +260,35 @@ impl RobotConfig {
                     camera.serial
                 ));
             }
+            if camera.port.as_deref() == Some("") {
+                errors.push(format!("{at}: port must not be empty"));
+            }
             if camera.mode.width == 0 || camera.mode.height == 0 || camera.mode.fps == 0 {
                 errors.push(format!("{at}.mode: width, height, and fps must be positive"));
             }
+            let mount = [
+                camera.mount.x,
+                camera.mount.y,
+                camera.mount.z,
+                camera.mount.roll,
+                camera.mount.pitch,
+                camera.mount.yaw,
+            ];
+            if !mount.iter().all(|v| v.is_finite()) {
+                errors.push(format!("{at}.mount: pose values must be finite"));
+            }
             for (key, calibration) in &camera.calibrations {
-                let Some((width, height)) = parse_resolution(key) else {
+                let Some((width, height)) = parse_resolution(key).filter(|&(w, h)| w > 0 && h > 0)
+                else {
                     errors.push(format!("{at}.calibrations.{key}: keys must be WIDTHxHEIGHT"));
                     continue;
                 };
-                let valid = [calibration.fx, calibration.fy].iter().all(|f| *f > 0.0)
-                    && (0.0..width as f64).contains(&calibration.cx)
-                    && (0.0..height as f64).contains(&calibration.cy)
-                    && calibration.distortion.iter().all(|k| k.is_finite());
+                let valid =
+                    [calibration.fx, calibration.fy].iter().all(|f| f.is_finite() && *f > 0.0)
+                        && (0.0..width as f64).contains(&calibration.cx)
+                        && (0.0..height as f64).contains(&calibration.cy)
+                        && calibration.distortion.iter().all(|k| k.is_finite())
+                        && calibration.rms.is_none_or(|r| r.is_finite() && r >= 0.0);
                 if !valid {
                     errors.push(format!("{at}.calibrations.{key}: intrinsics are out of range"));
                 }
@@ -423,6 +449,42 @@ mod tests {
         assert!(error.contains("cameras.b: serial \"S\" is used by several cameras"), "{error}");
         assert!(
             error.contains("cameras.d: another camera has the same serial and port"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn rejects_non_finite_floats_empty_port_and_bad_rms() {
+        let error = RobotConfig::parse(
+            r#"
+            [cameras.front]
+            serial = "A1"
+            port = ""
+            mount = { x = nan, yaw = inf }
+            [cameras.front.calibrations.1280x800]
+            fx = inf
+            fy = 900
+            cx = 640
+            cy = 400
+            distortion = [0, 0, 0, 0, 0]
+            rms = -0.5
+            [cameras.front.calibrations.0x800]
+            fx = 900
+            fy = 900
+            cx = 640
+            cy = 400
+            distortion = [0, 0, 0, 0, 0]
+            "#,
+        )
+        .unwrap_err();
+        assert!(error.contains("cameras.front: port must not be empty"), "{error}");
+        assert!(error.contains("cameras.front.mount: pose values must be finite"), "{error}");
+        assert!(
+            error.contains("cameras.front.calibrations.1280x800: intrinsics are out of range"),
+            "{error}"
+        );
+        assert!(
+            error.contains("cameras.front.calibrations.0x800: keys must be WIDTHxHEIGHT"),
             "{error}"
         );
     }
