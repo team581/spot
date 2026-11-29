@@ -299,17 +299,38 @@ function SessionPanel({ session }: { session: Session }) {
 	);
 }
 
+function StartPanel({ camera }: { camera: string }) {
+	const start = $api.useMutation('post', '/api/calibration/{camera}', { onSuccess: setSession });
+	return (
+		<>
+			<p className="text-sm text-muted-foreground">
+				Calibrate at the mode the camera will run in. Once started, views are captured automatically as you move the
+				board, so keep it flat and move it slowly.
+			</p>
+			<Button
+				className="self-start"
+				disabled={start.isPending}
+				onClick={() => {
+					start.mutate(cameraParams(camera));
+				}}
+			>
+				Start calibrating {camera}
+			</Button>
+			<ErrorText error={start.error} />
+		</>
+	);
+}
+
 export default function Calibration() {
 	const status = useStatus();
 	const settings = useSettings();
 	const cameras = status.data?.cameras ?? [];
 	const [camera, setCamera] = useState('');
-	const selected = camera || cameras[0]?.name || '';
+	const selected = cameras.some((c) => c.name === camera) ? camera : (cameras[0]?.name ?? '');
 	const session = $api.useQuery('get', '/api/calibration/{camera}', cameraParams(selected), {
 		enabled: Boolean(selected),
 		refetchInterval: 500,
 	});
-	const start = $api.useMutation('post', '/api/calibration/{camera}', { onSuccess: setSession });
 	return (
 		<>
 			<PageTitle>Calibration</PageTitle>
@@ -336,22 +357,7 @@ export default function Calibration() {
 							// No session is a normal state (the service answers 409), not an error.
 							<SessionPanel key={session.data.camera} session={session.data} />
 						) : (
-							<>
-								<p className="text-sm text-muted-foreground">
-									Calibrate at the mode the camera will run in. Once started, views are captured automatically as you
-									move the board, so keep it flat and move it slowly.
-								</p>
-								<Button
-									className="self-start"
-									disabled={start.isPending}
-									onClick={() => {
-										start.mutate(cameraParams(selected));
-									}}
-								>
-									Start calibrating {selected}
-								</Button>
-								<ErrorText error={start.error} />
-							</>
+							<StartPanel key={selected} camera={selected} />
 						)
 					) : (
 						<p className="text-sm text-muted-foreground">Name a camera before calibrating it.</p>

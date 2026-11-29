@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import type { ErrorComponentProps } from '@tanstack/react-router';
 import { Link, Outlet, createRootRoute, useLocation, useMatchRoute } from '@tanstack/react-router';
 import {
 	BookOpen,
@@ -13,6 +14,7 @@ import {
 import { useStatus } from '../queries';
 import { BuildVersion } from '../components/common';
 import { commitDate, stateLabel } from '../format';
+import { Button } from '@/components/ui/button';
 import {
 	Sidebar,
 	SidebarContent,
@@ -42,7 +44,22 @@ function CloseMobileSidebar() {
 	}, [pathname, setOpenMobile]);
 	return null;
 }
-export const Route = createRootRoute({ component: Root });
+function RootError({ error, reset }: ErrorComponentProps) {
+	return (
+		<div className="flex flex-col items-start gap-4 p-6">
+			<Alert variant="destructive" className="max-w-xl">
+				<TriangleAlert />
+				<AlertTitle>Something went wrong</AlertTitle>
+				<AlertDescription>{error instanceof Error ? error.message : String(error)}</AlertDescription>
+			</Alert>
+			<Button variant="outline" onClick={reset}>
+				Try again
+			</Button>
+		</div>
+	);
+}
+
+export const Route = createRootRoute({ component: Root, errorComponent: RootError });
 const pages = [
 	{ icon: Crosshair, label: 'Calibration', to: '/calibration' },
 	{ icon: FileCog, label: 'Config', to: '/config' },
