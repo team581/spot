@@ -79,16 +79,18 @@ function NumericControl({
 					min={range.min}
 					max={range.max}
 					step={step}
-					value={shown}
+					value={[shown]}
 					onValueChange={(v) => {
-						if (typeof v === 'number') {
+						const next = Array.isArray(v) ? v[0] : v;
+						if (typeof next === 'number') {
 							setEntry(undefined);
-							setDraft({ value: v });
+							setDraft({ value: next });
 						}
 					}}
 					onValueCommitted={(v) => {
-						if (typeof v === 'number') {
-							commit(v);
+						const next = Array.isArray(v) ? v[0] : v;
+						if (typeof next === 'number') {
+							commit(next);
 						}
 					}}
 				/>

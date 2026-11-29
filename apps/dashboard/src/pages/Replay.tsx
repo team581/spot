@@ -77,10 +77,11 @@ function Player({ replay }: { replay: Replay }) {
 						min={0}
 						max={(replay.end - replay.start) / 1e9}
 						step={0.01}
-						value={(time - replay.start) / 1e9}
+						value={[(time - replay.start) / 1e9]}
 						onValueChange={(v) => {
-							if (typeof v === 'number') {
-								setTime(replay.start + v * 1e9);
+							const next = Array.isArray(v) ? v[0] : v;
+							if (typeof next === 'number') {
+								setTime(replay.start + next * 1e9);
 							}
 						}}
 					/>
