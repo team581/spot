@@ -2,6 +2,7 @@ package com.team581.spot;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -107,6 +108,20 @@ class SpotTest {
       // Spot's publishers go away when it disconnects.
       publisher.close();
       assertEquals(Optional.empty(), spot.status());
+    }
+  }
+
+  @Test
+  void rejectsInvalidInputsAndClosesCleanly() {
+    assertThrows(NullPointerException.class, () -> new Spot(null, "", EMPTY_FIELD));
+    assertThrows(NullPointerException.class, () -> new Spot(nt, null, EMPTY_FIELD));
+    assertThrows(NullPointerException.class, () -> new Spot(nt, "", null));
+
+    try (var spot = new Spot(nt, "", EMPTY_FIELD)) {
+      assertThrows(NullPointerException.class, () -> spot.camera(null));
+      assertThrows(IllegalArgumentException.class, () -> spot.camera(""));
+      spot.camera("front");
+      spot.close();
     }
   }
 }
