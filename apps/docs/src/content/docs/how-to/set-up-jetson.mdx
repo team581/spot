@@ -65,6 +65,12 @@ To install another version or commit, build the installer yourself:
   <TabItem label="ARM Linux with Nix">
 
     ```sh
+    mise run jetson:installer
+    ```
+
+    Or build the flake output directly:
+
+    ```sh
     nix build path:.#installer
     ```
 
@@ -72,7 +78,7 @@ To install another version or commit, build the installer yourself:
     Nix only offers this to [trusted users](https://nix.dev/manual/nix/stable/command-ref/conf-file.html#conf-trusted-users).
     Otherwise, add the `nixConfig` settings from `flake.nix` to `/etc/nix/nix.conf`.
 
-    The image is written to `result/iso/`.
+    With `mise run jetson:installer`, the image is written to `dist/installer/spot-installer.iso`; with `nix build`, it is in `result/iso/`.
 
   </TabItem>
 </Tabs>
@@ -81,7 +87,7 @@ Write the image to a USB drive.
 
 ## Install
 
-1. Connect a USB serial adapter to the Jetson's debug UART and open it at 115200 baud.
+1. Connect a USB-C cable to the J401's [Device Mode/Debug port (J20)](../../reference/jetson/#debug-port) with its DIP switch set to `Debug`, and open the serial console at 115200 baud (or attach a display and keyboard).
    On macOS:
 
    ```sh
@@ -107,8 +113,8 @@ If the installer stops before finishing, run `sudo spot-install` to start it aga
    Robot code with the Spot vendordep publishes `spot.toml` and the field layout on startup.
 4. On **Config**, check that **Source** shows the robot config as **Live from the robot**.
 
-Spot looks for robot code at `10.5.81.2`.
-For a simulator or another team number, see [Change Spot's network settings](../change-network/).
+Spot looks for robot code at `10.5.81.2` (the default for team 581).
+For another team number or a simulator, set them on the **Network** page; see [Change Spot's network settings](../change-network/).
 
 ## Set up the cameras
 

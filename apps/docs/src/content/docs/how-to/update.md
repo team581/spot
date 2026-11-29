@@ -3,8 +3,8 @@ title: Update or roll back a Jetson
 description: Deploy a new Spot build to an installed Jetson, and undo it.
 ---
 
-These commands run from a checkout of this repository on a laptop with Nix.
-They reach Spot at `10.5.81.11`; set `SPOT_HOST` to use another address.
+These commands run from a checkout of this repository on a laptop with Nix (on macOS, `mise run jetson:deploy` starts the `linux-builder` VM automatically).
+They reach Spot at its always-present maintenance IP `10.5.81.11`; set `SPOT_HOST` to use another address.
 
 ```mermaid
 stateDiagram-v2
@@ -30,7 +30,7 @@ stateDiagram-v2
 3. Check that the dashboard's sidebar shows the commit you deployed, and that Spot reports `ready` with every camera streaming, on the dashboard or with:
 
    ```sh
-   curl http://10.5.81.11:5800/api/status
+   curl -fsS http://10.5.81.11:5800/api/status
    ```
 
 4. Make it the boot default, without changing the checkout in between:
@@ -55,8 +55,12 @@ mise run jetson:ssh -- sudo nixos-rebuild switch --rollback
 
 If SSH doesn't work, pick an older generation from the Jetson's boot menu.
 
-Rolling back doesn't restore Spot's saved state in `/var/lib/spot-vision`.
-Copy that directory off the Jetson first if the new build might change it.
+Rolling back doesn't restore Spot's saved state in `/var/lib/spot-vision` (cached robot inputs, overrides, and Jetson settings).
+Back up that directory before deploying if a new build might change its state format:
+
+```sh
+mise run jetson:ssh -- sudo tar -C /var/lib -cf - spot-vision > spot-vision-backup.tar
+```
 
 ## Read the service logs
 
