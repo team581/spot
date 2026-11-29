@@ -88,7 +88,11 @@ async function openReplay(url: string, signal: AbortSignal): Promise<Replay> {
 	if (!head.ok) {
 		throw new Error(`Could not open the recording: HTTP ${head.status}`);
 	}
-	return openRecording(httpReadable(url, BigInt(head.headers.get('content-length') ?? 0)), signal);
+	const length = head.headers.get('content-length');
+	if (!length || !/^\d+$/.test(length) || BigInt(length) === 0n) {
+		throw new Error('Could not open the recording: missing size');
+	}
+	return openRecording(httpReadable(url, BigInt(length)), signal);
 }
 
 /**
@@ -192,26 +196,30 @@ export function useReplayImages(replay: Replay | undefined, time: number) {
 	const [frames, setFrames] = useState<{ images: Map<string, Frame>; error?: Error }>({ images: new Map() });
 	const wanted = useRef(time);
 	const busy = useRef(false);
+	const epoch = useRef(0);
 	const held = useRef<Frame[]>([]);
 	useEffect(
 		() => () => {
+			epoch.current += 1;
+			busy.current = false;
 			revoke(held.current);
 			held.current = [];
 		},
 		// oxlint-disable-next-line react/exhaustive-effect-dependencies -- Changing recordings must revoke the previous recording's blob URLs.
 		[replay],
 	);
-	// react-doctor-disable-next-line react-doctor/no-set-state-after-await-in-effect -- Players remount for each recording, and React ignores updates after unmount.
+	// react-doctor-disable-next-line react-doctor/no-set-state-after-await-in-effect -- Async state updates are gated on `epoch.current === myEpoch`, which increments on unmount or replay change.
 	useEffect(() => {
 		wanted.current = time;
 		if (!replay || busy.current) {
 			return;
 		}
+		const myEpoch = epoch.current;
 		busy.current = true;
 		void (async () => {
 			let fetched: number | undefined;
 			try {
-				while (fetched !== wanted.current) {
+				while (epoch.current === myEpoch && fetched !== wanted.current) {
 					const at = wanted.current;
 					fetched = at;
 					// oxlint-disable-next-line no-await-in-loop -- Finish each batch before fetching the latest requested time.
@@ -228,6 +236,15 @@ export function useReplayImages(replay: Replay | undefined, time: number) {
 							return { bitmap, time: result.time, url: URL.createObjectURL(blob) };
 						}),
 					);
+					if (epoch.current !== myEpoch) {
+						for (const frame of results) {
+							if (frame) {
+								URL.revokeObjectURL(frame.url);
+								frame.bitmap?.close();
+							}
+						}
+						return;
+					}
 					const images = new Map<string, Frame>();
 					const previous = held.current;
 					held.current = [];
@@ -241,9 +258,13 @@ export function useReplayImages(replay: Replay | undefined, time: number) {
 					revoke(previous);
 				}
 			} catch (error) {
-				setFrames((previous) => ({ ...previous, error: error instanceof Error ? error : new Error(String(error)) }));
+				if (epoch.current === myEpoch) {
+					setFrames((previous) => ({ ...previous, error: error instanceof Error ? error : new Error(String(error)) }));
+				}
 			} finally {
-				busy.current = false;
+				if (epoch.current === myEpoch) {
+					busy.current = false;
+				}
 			}
 		})();
 	}, [replay, time]);

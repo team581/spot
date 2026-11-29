@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { Download, Pause, Play } from 'lucide-react';
 import { detectionsAt, useReplay, useReplayImages, valueAt } from '../replay';
@@ -45,6 +45,10 @@ function Player({ replay }: { replay: Replay }) {
 		}
 		setPlay(!playing);
 	};
+	const toggleRef = useRef(toggle);
+	useEffect(() => {
+		toggleRef.current = toggle;
+	});
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (
@@ -54,13 +58,13 @@ function Player({ replay }: { replay: Replay }) {
 				return;
 			}
 			event.preventDefault();
-			toggle();
+			toggleRef.current();
 		};
 		addEventListener('keydown', onKey);
 		return () => {
 			removeEventListener('keydown', onKey);
 		};
-	});
+	}, []);
 
 	return (
 		<>
