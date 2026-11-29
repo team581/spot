@@ -158,8 +158,14 @@ impl V4l2 {
 impl Source for V4l2 {
     fn next(&mut self) -> anyhow::Result<Frame> {
         let (buffer, meta) = self.stream.next()?;
+        let len = meta.bytesused as usize;
+        anyhow::ensure!(
+            len > 0 && len <= buffer.len(),
+            "invalid V4L2 frame size {len} (buffer {})",
+            buffer.len()
+        );
         let monotonic_us = meta.timestamp.sec * 1_000_000 + meta.timestamp.usec;
-        Ok(Frame { jpeg: buffer[..meta.bytesused as usize].to_vec(), monotonic_us })
+        Ok(Frame { jpeg: buffer[..len].to_vec(), monotonic_us })
     }
 
     fn apply(&mut self, controls: &Controls) -> anyhow::Result<()> {
