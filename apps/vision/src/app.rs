@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -142,6 +142,7 @@ pub struct App {
     discovery: Discovery,
     nt: OnceLock<Arc<Nt>>,
     servers: watch::Sender<Vec<String>>,
+    tokio_heartbeat_us: AtomicI64,
     inner: Mutex<Inner>,
 }
 
@@ -181,6 +182,7 @@ impl App {
             discovery: Discovery::new(replay),
             nt: OnceLock::new(),
             servers: watch::Sender::new(settings.servers()),
+            tokio_heartbeat_us: AtomicI64::new(monotonic_us()),
             inner: Mutex::new(Inner {
                 settings,
                 robot_config: read(ROBOT_CONFIG),
@@ -225,11 +227,13 @@ impl App {
                 }
             })
             .unwrap();
+        self.tokio_heartbeat_us.store(monotonic_us(), Ordering::Relaxed);
         let app = self.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(250));
             loop {
                 interval.tick().await;
+                app.tokio_heartbeat_us.store(monotonic_us(), Ordering::Relaxed);
                 app.publish_status();
                 app.recorder.status(&app.status());
             }
@@ -341,7 +345,11 @@ impl App {
             }
         }
         inner.statuses = inner.health.statuses(Instant::now(), snapshots);
-        let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
+        if monotonic_us().saturating_sub(self.tokio_heartbeat_us.load(Ordering::Relaxed))
+            < 5_000_000
+        {
+            let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
+        }
     }
 
     fn state(&self, inner: &Inner) -> (SpotState, String) {
