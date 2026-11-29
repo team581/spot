@@ -1,6 +1,8 @@
 //! Spot's state: configuration sources, cameras, and status reporting.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -151,11 +153,24 @@ const ROBOT_CONFIG: &str = "robot-config.toml";
 const FIELD_LAYOUT: &str = "field-layout.json";
 const OVERRIDES: &str = "overrides.json";
 
-fn write_atomic(path: &Path, contents: &[u8]) {
+fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let temporary = path.with_extension("tmp");
-    let result =
-        std::fs::write(&temporary, contents).and_then(|()| std::fs::rename(&temporary, path));
-    if let Err(error) = result {
+    let mut file = File::create(&temporary)?;
+    file.write_all(contents)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, path)?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent()
+        && let Ok(dir) = File::open(dir)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+fn save_atomic(path: &Path, contents: &[u8]) {
+    if let Err(error) = write_atomic(path, contents) {
         tracing::error!(path = %path.display(), %error, "could not save");
     }
 }
@@ -252,7 +267,7 @@ impl App {
             let before = inner.overrides.clone();
             overrides::prune(&robot, &mut inner.overrides);
             if inner.overrides != before {
-                write_atomic(
+                save_atomic(
                     &self.state_dir.join(OVERRIDES),
                     &serde_json::to_vec_pretty(&inner.overrides).unwrap(),
                 );
@@ -392,7 +407,7 @@ impl App {
             inner.robot_config_live |= file == ROBOT_CONFIG;
             return;
         }
-        write_atomic(&self.state_dir.join(file), value.as_bytes());
+        save_atomic(&self.state_dir.join(file), value.as_bytes());
         *slot = Some(value);
         inner.robot_config_live |= file == ROBOT_CONFIG;
         self.recompute(&mut inner);
@@ -566,7 +581,8 @@ impl App {
         write_atomic(
             &self.state_dir.join(OVERRIDES),
             &serde_json::to_vec_pretty(&overrides).unwrap(),
-        );
+        )
+        .map_err(|e| format!("Could not save overrides: {e}"))?;
         inner.overrides = overrides;
         self.recompute(&mut inner);
         drop(inner);
@@ -578,13 +594,20 @@ impl App {
     }
 
     pub fn set_settings(&self, settings: Settings) -> Result<(), String> {
+        if let Some(team) = settings.team
+            && !(1..=25599).contains(&team)
+        {
+            return Err(format!("Team number must be between 1 and 25599, got {team}"));
+        }
         Charuco::new(&settings.calibration_board)?;
+        let mut inner = self.inner.lock().unwrap();
         write_atomic(
             &self.state_dir.join(SETTINGS),
             &serde_json::to_vec_pretty(&settings).unwrap(),
-        );
+        )
+        .map_err(|e| format!("Could not save settings: {e}"))?;
         self.servers.send_replace(settings.servers());
-        self.inner.lock().unwrap().settings = settings;
+        inner.settings = settings;
         Ok(())
     }
 
@@ -901,5 +924,31 @@ mod tests {
         .expect("assigning the device should end the preview");
         app.set_overrides(Map::new()).unwrap();
         std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn validates_team_number_and_persists_settings() {
+        let state = std::env::temp_dir().join(format!("spot-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).unwrap();
+        let app = App::new(
+            &state,
+            None,
+            None,
+            Build { version: None, revision: None, commit_time: None },
+            Recorder::new(&state),
+        );
+
+        assert!(app.set_settings(Settings { team: Some(0), ..Default::default() }).is_err());
+        assert!(app.set_settings(Settings { team: Some(25600), ..Default::default() }).is_err());
+        assert!(app.settings().team.is_none());
+
+        app.set_settings(Settings { team: Some(581), ..Default::default() }).unwrap();
+        assert_eq!(app.settings().team, Some(581));
+        let saved: Settings =
+            serde_json::from_str(&std::fs::read_to_string(state.join(SETTINGS)).unwrap()).unwrap();
+        assert_eq!(saved.team, Some(581));
+
+        let _ = std::fs::remove_dir_all(&state);
     }
 }
