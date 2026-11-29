@@ -5,10 +5,11 @@ import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
 import edu.wpi.first.networktables.StructSubscriber;
 import edu.wpi.first.util.struct.StructBuffer;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /** One camera's estimates and status. Get one from {@link Spot#camera(String)}. */
@@ -17,7 +18,7 @@ public final class SpotCamera implements AutoCloseable {
   private final String name;
   private final StructSubscriber<SpotEstimate> estimates;
   private final StructSubscriber<SpotCameraStatus> status;
-  private final List<Integer> listeners = new ArrayList<>();
+  private final List<Integer> listeners = new CopyOnWriteArrayList<>();
 
   SpotCamera(NetworkTableInstance nt, String name) {
     this.nt = nt;
@@ -39,6 +40,7 @@ public final class SpotCamera implements AutoCloseable {
    * listener thread, so it must be thread-safe.
    */
   public void onEstimate(Consumer<TimestampedEstimate> callback) {
+    Objects.requireNonNull(callback, "callback");
     // Only the listener thread uses this buffer.
     var buffer = StructBuffer.create(SpotEstimate.struct);
     listeners.add(
@@ -65,7 +67,10 @@ public final class SpotCamera implements AutoCloseable {
 
   @Override
   public void close() {
-    listeners.forEach(nt::removeListener);
+    for (int listener : listeners) {
+      nt.removeListener(listener);
+    }
+    listeners.clear();
     estimates.close();
     status.close();
   }

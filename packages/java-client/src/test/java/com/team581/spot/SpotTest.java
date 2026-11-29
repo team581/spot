@@ -124,4 +124,33 @@ class SpotTest {
       spot.close();
     }
   }
+
+  @Test
+  void estimateCopiesTagIdsAndSupportsValueEquality() {
+    var pose = new Candidate(new Pose3d(1, 2, 0, Rotation3d.kZero), 0.4);
+    int[] ids = new int[] {3, 7};
+    var a = new SpotEstimate(pose, Optional.empty(), ids, 2.5, 0.05);
+    ids[0] = 99;
+    var b = new SpotEstimate(pose, Optional.empty(), new int[] {3, 7}, 2.5, 0.05);
+
+    assertEquals(a, b);
+    assertEquals(a.hashCode(), b.hashCode());
+    assertArrayEquals(new int[] {3, 7}, a.tagIds());
+
+    int[] readIds = a.tagIds();
+    readIds[1] = 88;
+    assertArrayEquals(new int[] {3, 7}, a.tagIds());
+    assertTrue(a.toString().contains("[3, 7]"));
+  }
+
+  @Test
+  void spotCameraRejectsNullCallbackAndClosesIdempotently() {
+    try (var spot = new Spot(nt, "", EMPTY_FIELD)) {
+      var camera = spot.camera("front");
+      assertThrows(NullPointerException.class, () -> camera.onEstimate(null));
+      camera.onEstimate(estimate -> {});
+      camera.close();
+      camera.close();
+    }
+  }
 }

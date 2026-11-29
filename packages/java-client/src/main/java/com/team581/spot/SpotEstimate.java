@@ -4,6 +4,8 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.util.struct.Struct;
 import edu.wpi.first.util.struct.StructSerializable;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -28,7 +30,52 @@ public record SpotEstimate(
    * @param pose Field-relative robot pose.
    * @param error RMS reprojection error, in pixels.
    */
-  public record Candidate(Pose3d pose, double error) {}
+  public record Candidate(Pose3d pose, double error) {
+    public Candidate {
+      Objects.requireNonNull(pose, "pose");
+    }
+  }
+
+  public SpotEstimate {
+    Objects.requireNonNull(primary, "primary");
+    Objects.requireNonNull(alternate, "alternate");
+    tagIds = Objects.requireNonNull(tagIds, "tagIds").clone();
+  }
+
+  @Override
+  public int[] tagIds() {
+    return tagIds.clone();
+  }
+
+  @Override
+  public boolean equals(Object obj) {
+    return obj instanceof SpotEstimate other
+        && primary.equals(other.primary)
+        && alternate.equals(other.alternate)
+        && Arrays.equals(tagIds, other.tagIds)
+        && Double.compare(averageTagDistance, other.averageTagDistance) == 0
+        && Double.compare(tagArea, other.tagArea) == 0;
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash(primary, alternate, Arrays.hashCode(tagIds), averageTagDistance, tagArea);
+  }
+
+  @Override
+  public String toString() {
+    return "SpotEstimate[primary="
+        + primary
+        + ", alternate="
+        + alternate
+        + ", tagIds="
+        + Arrays.toString(tagIds)
+        + ", averageTagDistance="
+        + averageTagDistance
+        + ", tagArea="
+        + tagArea
+        + ']';
+  }
 
   static long tagMask(int[] ids) {
     long mask = 0;
