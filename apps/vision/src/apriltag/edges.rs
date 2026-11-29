@@ -96,8 +96,15 @@ fn fit_side(
     }
     // Under lens distortion the edge is straight only in undistorted space.
     if let Some(lens) = lens {
-        for (p, _) in points.iter_mut() {
-            *p = lens.undistort(*p)?;
+        points.retain_mut(|(p, _)| {
+            let Some(u) = lens.undistort(*p) else {
+                return false;
+            };
+            *p = u;
+            true
+        });
+        if points.len() < 3 {
+            return None;
         }
     }
     // Start from the line through two measurements that most others agree with, so stray
