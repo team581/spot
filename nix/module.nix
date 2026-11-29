@@ -83,8 +83,7 @@ in
       # The Jetson multimedia libraries run lsmod.
       path = [ pkgs.kmod ];
       unitConfig = {
-        StartLimitIntervalSec = 60;
-        StartLimitBurst = 5;
+        StartLimitIntervalSec = 0;
       };
       serviceConfig = {
         Type = "notify";
@@ -123,8 +122,10 @@ in
             (toString cfg.team)
           ]
         );
-        Restart = "on-failure";
-        RestartSec = 1;
+        Restart = "always";
+        RestartSec = "250ms";
+        RestartSteps = 3;
+        RestartMaxDelaySec = "2s";
         WatchdogSec = 15;
         NotifyAccess = "main";
         StateDirectory = "spot-vision";
