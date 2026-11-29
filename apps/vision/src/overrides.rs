@@ -65,7 +65,7 @@ fn to_toml(value: &Value, at: &str) -> Result<toml_edit::Value, String> {
             }
             table.into()
         }
-        Value::Null => unreachable!("null removes keys"),
+        Value::Null => return Err(format!("{at}: null is not allowed in arrays")),
     })
 }
 
@@ -156,5 +156,11 @@ mod tests {
             Value::Object(overrides),
             json!({ "cameras": { "front": { "mount": { "y": 0.5 } } } })
         );
+    }
+
+    #[test]
+    fn merge_rejects_null_inside_arrays() {
+        let err = merge("", &object(json!({ "ignored_tags": [1, null] }))).unwrap_err();
+        assert!(err.contains("ignored_tags"), "{err}");
     }
 }
