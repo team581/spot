@@ -17,12 +17,12 @@ Spot SHALL detect tag36h11 tags only.
 
 ### Requirement: Jetson hardware acceleration
 
-Spot SHALL use the Jetson Orin's hardware acceleration for image decoding and tag detection, instead of doing that work on the CPU alone.
+Spot SHALL decode camera frames in parallel across cameras, and SHALL use the Jetson Orin's hardware acceleration for tag detection instead of doing that work on the CPU alone.
 
 #### Scenario: Running on the Jetson
 
 - **WHEN** Spot processes camera frames on a Jetson Orin
-- **THEN** decoding and detection use the Jetson's hardware accelerators
+- **THEN** camera frames decode in parallel and tag detection uses the Jetson's hardware accelerator
 
 ### Requirement: Estimate latency
 
