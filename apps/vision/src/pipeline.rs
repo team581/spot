@@ -47,6 +47,7 @@ pub struct Counters {
 struct Shared {
     name: Arc<str>,
     target: Mutex<Target>,
+    capture_wake: Condvar,
     processing: Mutex<Arc<Processing>>,
     slot: Mutex<Option<Frame>>,
     wake: Condvar,
@@ -65,6 +66,7 @@ impl Camera {
         let shared = Arc::new(Shared {
             name: name.into(),
             target: Mutex::new(target),
+            capture_wake: Condvar::new(),
             processing: Mutex::new(Arc::new(processing)),
             slot: Mutex::new(None),
             wake: Condvar::new(),
@@ -89,6 +91,7 @@ impl Camera {
     pub fn configure(&self, target: Target, processing: Processing) {
         *self.0.target.lock().unwrap() = target;
         *self.0.processing.lock().unwrap() = Arc::new(processing);
+        self.0.capture_wake.notify_all();
     }
 
     pub fn counters(&self) -> &Counters {
@@ -115,8 +118,28 @@ impl Camera {
 
 impl Drop for Camera {
     fn drop(&mut self) {
-        self.0.stop.store(true, Ordering::Relaxed);
-        self.0.wake.notify_all();
+        {
+            let _slot = self.0.slot.lock().unwrap();
+            self.0.stop.store(true, Ordering::Relaxed);
+            self.0.wake.notify_all();
+        }
+        let _target = self.0.target.lock().unwrap();
+        self.0.capture_wake.notify_all();
+    }
+}
+
+fn wait_backoff(shared: &Shared, backoff: &mut Duration, prev: &Target) {
+    let target = shared.target.lock().unwrap();
+    let changed = |t: &Target| t.device != prev.device || t.mode != prev.mode;
+    if shared.stop.load(Ordering::Relaxed) || changed(&target) {
+        *backoff = Duration::from_millis(250);
+        return;
+    }
+    let (target, _) = shared.capture_wake.wait_timeout(target, *backoff).unwrap();
+    if changed(&target) {
+        *backoff = Duration::from_millis(250);
+    } else {
+        *backoff = (*backoff * 2).min(Duration::from_secs(5));
     }
 }
 
@@ -125,8 +148,13 @@ fn capture_loop(shared: &Shared) {
     while !shared.stop.load(Ordering::Relaxed) {
         let target = shared.target.lock().unwrap().clone();
         let Some(device) = &target.device else {
+            backoff = Duration::from_millis(250);
             *shared.capture.lock().unwrap() = Ok(false);
-            std::thread::sleep(Duration::from_millis(250));
+            let guard = shared.target.lock().unwrap();
+            if !shared.stop.load(Ordering::Relaxed) && guard.device.is_none() {
+                let _ =
+                    shared.capture_wake.wait_timeout(guard, Duration::from_millis(250)).unwrap();
+            }
             continue;
         };
         let mut source = match camera::open(device, target.mode, &target.controls) {
@@ -134,13 +162,11 @@ fn capture_loop(shared: &Shared) {
             Err(error) => {
                 tracing::warn!(camera = %shared.name, %error, "could not open camera");
                 *shared.capture.lock().unwrap() = Err(format!("{error:#}"));
-                std::thread::sleep(backoff);
-                backoff = (backoff * 2).min(Duration::from_secs(5));
+                wait_backoff(shared, &mut backoff, &target);
                 continue;
             }
         };
         tracing::info!(camera = %shared.name, device = device.path, mode = %target.mode, "streaming");
-        backoff = Duration::from_millis(250);
         let mut controls = target.controls.clone();
         let result = loop {
             if shared.stop.load(Ordering::Relaxed) {
@@ -163,6 +189,7 @@ fn capture_loop(shared: &Shared) {
             }
             match source.next() {
                 Ok(frame) => {
+                    backoff = Duration::from_millis(250);
                     *shared.capture.lock().unwrap() = Ok(true);
                     shared.counters.captured.fetch_add(1, Ordering::Relaxed);
                     if shared.slot.lock().unwrap().replace(frame).is_some() {
@@ -176,10 +203,14 @@ fn capture_loop(shared: &Shared) {
         // Close the device before reporting idle, so nothing else touches it while it's open.
         drop(source);
         match result {
-            Ok(()) => *shared.capture.lock().unwrap() = Ok(false),
+            Ok(()) => {
+                backoff = Duration::from_millis(250);
+                *shared.capture.lock().unwrap() = Ok(false);
+            }
             Err(error) => {
                 tracing::warn!(camera = %shared.name, %error, "capture stopped");
                 *shared.capture.lock().unwrap() = Err(format!("{error:#}"));
+                wait_backoff(shared, &mut backoff, &target);
             }
         }
     }
