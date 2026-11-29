@@ -507,10 +507,10 @@ fn merge(inputs: &[PathBuf], output: &Path, start: u64, end: u64) -> anyhow::Res
     let mut schemas: HashMap<(String, Vec<u8>), u16> = HashMap::new();
     let mut channels: HashMap<(String, u16), u16> = HashMap::new();
     let mut sequence = 0;
-    let inputs = inputs.iter().map(std::fs::read).collect::<Result<Vec<_>, _>>()?;
     for images in [false, true] {
-        for bytes in &inputs {
-            for message in mcap::MessageStream::new(bytes)? {
+        for path in inputs {
+            let bytes = std::fs::read(path)?;
+            for message in mcap::MessageStream::new(&bytes)? {
                 let Ok(message) = message else { break };
                 let image = message.channel.topic.ends_with("/image");
                 let wanted = (start..=end).contains(&message.log_time)
