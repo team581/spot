@@ -114,11 +114,11 @@ impl Detector {
     /// Detects tags in a frame of the detector's size.
     pub fn detect(&mut self, image: &ImageView) -> anyhow::Result<Vec<Tag>> {
         anyhow::ensure!(
-            (image.width, image.height) == (self.width, self.height),
+            (image.width(), image.height()) == (self.width, self.height),
             "image size mismatch"
         );
         #[cfg(feature = "jetson")]
-        self.dense.run(image.data)?;
+        self.dense.run(image.data())?;
         #[cfg(not(feature = "jetson"))]
         self.dense.run(image, &self.levels, self.step, self.config.min_contrast, NOISE_FACTOR);
 
