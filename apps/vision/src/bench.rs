@@ -1,12 +1,13 @@
 //! `spot-vision bench`: per-stage processing times on JPEG files.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
 
-use crate::config::{FieldLayout, Mode, RobotConfig};
+use crate::config::{FieldLayout, RobotConfig};
 use crate::processor::{Processing, Processor};
 
 #[derive(clap::Args)]
@@ -30,14 +31,9 @@ pub struct Bench {
 /// Milliseconds for decode, detect, pose, and the whole frame.
 type Sample = [f64; 4];
 
-fn processing(
-    config: &RobotConfig,
-    layout: &Arc<FieldLayout>,
-    size: (u32, u32),
-) -> anyhow::Result<Processing> {
-    let mut camera = config.cameras.values().next().context("the config has no cameras")?.clone();
-    camera.mode = Mode { width: size.0, height: size.1, ..camera.mode };
-    Ok(Processing::new(&camera, config, Some(layout.clone())))
+fn processing(config: &RobotConfig, layout: &Arc<FieldLayout>) -> anyhow::Result<Processing> {
+    let camera = config.cameras.values().next().context("the config has no cameras")?;
+    Ok(Processing::new(camera, config, Some(layout.clone())))
 }
 
 fn run(
@@ -45,11 +41,10 @@ fn run(
     setup: Option<&(RobotConfig, Arc<FieldLayout>)>,
     iterations: usize,
 ) -> anyhow::Result<(Vec<Sample>, usize, bool)> {
-    let size = crate::decode::dimensions(jpeg)?;
     let processing = match setup {
-        Some((config, layout)) => processing(config, layout, size)?,
+        Some((config, layout)) => processing(config, layout)?,
         None => Processing {
-            calibration: None,
+            calibrations: BTreeMap::new(),
             mount: Default::default(),
             tag_size: crate::pose::TAG_SIZE,
             ignored_tags: Vec::new(),

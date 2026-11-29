@@ -1,6 +1,7 @@
 //! One camera's frame processing: a JPEG in; tags, a pose estimate, and a ChArUco view out.
 //! Jetson builds run the detector's dense stage on the GPU.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use crate::pose::{self, Estimate, TagObservation};
 
 /// How to process a camera's frames.
 pub struct Processing {
-    pub calibration: Option<Calibration>,
+    pub calibrations: BTreeMap<String, Calibration>,
     pub mount: Isometry3<f64>,
     pub tag_size: f64,
     pub ignored_tags: Vec<u32>,
@@ -24,14 +25,14 @@ pub struct Processing {
 }
 
 impl Processing {
-    /// Processing for a configured camera at its configured mode, outside calibration.
+    /// Processing for a configured camera, outside calibration.
     pub fn new(
         camera: &CameraConfig,
         config: &RobotConfig,
         layout: Option<Arc<FieldLayout>>,
     ) -> Self {
         Processing {
-            calibration: camera.calibration().cloned(),
+            calibrations: camera.calibrations.clone(),
             mount: camera.mount.isometry(),
             tag_size: pose::TAG_SIZE,
             ignored_tags: config.ignored_tags.clone(),
@@ -77,7 +78,8 @@ impl Processor {
         let decoded = Instant::now();
 
         let size = (gray.width, gray.height);
-        let calibration = processing.calibration.as_ref();
+        let key = format!("{}x{}", size.0, size.1);
+        let calibration = processing.calibrations.get(&key);
         let built = match &mut self.detector {
             Some(built) if built.size == size && built.calibration.as_ref() == calibration => built,
             detector => detector.insert(Built {
@@ -98,7 +100,7 @@ impl Processor {
         let detections = built.detector.detect(&view)?;
         let detected = Instant::now();
 
-        let (used_tags, estimate) = estimate(processing, &detections, size);
+        let (used_tags, estimate) = estimate(processing, &detections, size, calibration);
         let done = Instant::now();
 
         let charuco = match &processing.charuco {
@@ -144,11 +146,12 @@ fn estimate(
     processing: &Processing,
     detections: &[Tag],
     size: (u32, u32),
+    calibration: Option<&Calibration>,
 ) -> (Vec<u32>, Option<Estimate>) {
     let Some(layout) = &processing.layout else {
         return (Vec::new(), None);
     };
-    let calibration = processing.calibration.clone().unwrap_or_else(|| Calibration::assumed(size));
+    let calibration = calibration.cloned().unwrap_or_else(|| Calibration::assumed(size));
     let tags: Vec<TagObservation> = detections
         .iter()
         .filter(|d| !processing.ignored_tags.contains(&d.id))
@@ -249,7 +252,7 @@ mod tests {
 
     #[test]
     fn uncalibrated_camera_still_estimates() {
-        let processing = Processing { calibration: None, ..processing(false) };
+        let processing = Processing { calibrations: BTreeMap::new(), ..processing(false) };
         let processed = process("center.jpg", &processing);
         assert_eq!(processed.used_tags, vec![1]);
         // The fixture is 2 m away; assumed intrinsics only get the distance roughly right.
@@ -259,7 +262,8 @@ mod tests {
 
     #[test]
     fn detects_corners_in_order_without_a_layout() {
-        let processing = Processing { calibration: None, layout: None, ..processing(false) };
+        let processing =
+            Processing { calibrations: BTreeMap::new(), layout: None, ..processing(false) };
         let processed = process("center.jpg", &processing);
         assert!(processed.estimate.is_none());
         assert_eq!(processed.detections.len(), 1);
@@ -267,5 +271,31 @@ mod tests {
         for (corner, expected) in processed.detections[0].corners.iter().zip(expected) {
             assert!((corner[0] - expected[0]).hypot(corner[1] - expected[1]) < 0.5, "{corner:?}");
         }
+    }
+
+    #[test]
+    fn mismatched_calibration_resolution_falls_back_to_assumed_intrinsics() {
+        let mut calibrations = BTreeMap::new();
+        calibrations.insert(
+            "640x480".into(),
+            Calibration {
+                fx: 2000.0,
+                fy: 2000.0,
+                cx: 320.0,
+                cy: 240.0,
+                distortion: [0.0; 5],
+                rms: None,
+            },
+        );
+        let base = processing(false);
+        let uncalibrated = process(
+            "center.jpg",
+            &Processing { calibrations: BTreeMap::new(), ..processing(false) },
+        );
+        let mismatched = process("center.jpg", &Processing { calibrations, ..base });
+        assert_eq!(
+            mismatched.estimate.unwrap().average_tag_distance,
+            uncalibrated.estimate.unwrap().average_tag_distance
+        );
     }
 }
