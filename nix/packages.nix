@@ -15,6 +15,7 @@ let
         "build"
         "dist"
         ".astro"
+        ".spot-dev"
         "test-results"
       ]);
   };

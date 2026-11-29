@@ -3,8 +3,13 @@
 set -euo pipefail
 
 # The fixed SSH host key that nixpkgs bakes into darwin.linux-builder.
-host_key=$(cut -d ' ' -f 2- "$(dirname "$0")/linux-builder-known-hosts" | base64)
+host_key=$(cut -d ' ' -f 2- "$(dirname "$0")/linux-builder-known-hosts" | base64 | tr -d '\n')
+if [ -z "$host_key" ]; then
+  echo "Failed to read the linux-builder SSH host key." >&2
+  exit 1
+fi
 
+sudo mkdir -p /etc/ssh/ssh_config.d
 sudo tee /etc/ssh/ssh_config.d/100-linux-builder.conf >/dev/null <<'EOF'
 Host linux-builder
   Hostname localhost
