@@ -44,19 +44,20 @@ fn read(path: impl AsRef<std::path::Path>) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+fn cpu_percent(previous: &Mutex<Option<(u64, u64)>>, stat: &str) -> Option<f64> {
+    let line = stat.lines().next()?;
+    let values: Vec<u64> = line.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+    let idle = values.get(3)? + values.get(4).unwrap_or(&0);
+    let total: u64 = values.iter().sum();
+    let (last_idle, last_total) = previous.lock().unwrap().replace((idle, total))?;
+    let elapsed = total.checked_sub(last_total).filter(|t| *t > 0)?;
+    let idle = idle.saturating_sub(last_idle);
+    Some((100.0 * (1.0 - idle as f64 / elapsed as f64)).clamp(0.0, 100.0))
+}
+
 impl System {
     pub fn read(&self, disk: &std::path::Path) -> SystemStatus {
-        let cpu = read("/proc/stat").and_then(|stat| {
-            let line = stat.lines().next()?;
-            let values: Vec<u64> =
-                line.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
-            let idle = values.get(3)? + values.get(4).unwrap_or(&0);
-            let total: u64 = values.iter().sum();
-            let previous = self.0.lock().unwrap().replace((idle, total));
-            let (last_idle, last_total) = previous?;
-            let elapsed = total.checked_sub(last_total).filter(|t| *t > 0)?;
-            Some(100.0 * (1.0 - (idle - last_idle) as f64 / elapsed as f64))
-        });
+        let cpu = read("/proc/stat").and_then(|stat| cpu_percent(&self.0, &stat));
         let memory = read("/proc/meminfo").and_then(|info| {
             let field = |name: &str| -> Option<f64> {
                 info.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
@@ -121,4 +122,21 @@ pub fn disk_percent(path: &std::path::Path) -> Option<f64> {
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     (unsafe { libc::statvfs(path.as_ptr(), &mut stat) } == 0 && stat.f_blocks > 0)
         .then(|| 100.0 * (1.0 - stat.f_bavail as f64 / stat.f_blocks as f64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_percent_handles_decreasing_iowait_without_underflow() {
+        let prev = Mutex::new(None);
+        assert_eq!(cpu_percent(&prev, "cpu  100 0 0 100 10 0 0 0 0 0\n"), None);
+        // iowait drops from 10 to 8 while user ticks up by 5: total +3, idle -2.
+        let pct = cpu_percent(&prev, "cpu  105 0 0 100 8 0 0 0 0 0\n").unwrap();
+        assert_eq!(pct, 100.0);
+        // idle rises by 10 while total only rises by 5: raw -100% clamps to 0.0.
+        let pct = cpu_percent(&prev, "cpu  100 0 0 110 8 0 0 0 0 0\n").unwrap();
+        assert_eq!(pct, 0.0);
+    }
 }
