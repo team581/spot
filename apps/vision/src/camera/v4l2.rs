@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::Context;
 use v4l::FourCC;
 use v4l::buffer::Type;
-use v4l::control::{Control, Value};
+use v4l::control::{self, Control, Flags, Value};
 use v4l::frameinterval::FrameIntervalEnum;
 use v4l::framesize::FrameSizeEnum;
 use v4l::io::mmap::Stream;
@@ -135,7 +135,20 @@ pub fn open(device: &Device, mode: Mode, controls: &Controls) -> anyhow::Result<
         format.height,
         format.fourcc
     );
-    handle.set_params(&Parameters::with_fps(mode.fps))?;
+    let params = handle.set_params(&Parameters::with_fps(mode.fps))?;
+    if params.interval.numerator > 0 {
+        let actual_fps =
+            (params.interval.denominator as f64 / params.interval.numerator as f64).round() as u32;
+        if actual_fps != mode.fps {
+            tracing::warn!(
+                device = device.path,
+                requested = mode.fps,
+                actual = actual_fps,
+                "camera clamped frame rate"
+            );
+        }
+    }
+    reset_unlisted_controls(&handle);
     let defaults = device
         .controls
         .iter()
@@ -146,6 +159,30 @@ pub fn open(device: &Device, mode: Mode, controls: &Controls) -> anyhow::Result<
     let mut source = V4l2 { device: handle, stream, defaults };
     source.apply(controls)?;
     Ok(Box::new(source))
+}
+
+fn reset_unlisted_controls(handle: &v4l::Device) {
+    let skip = Flags::DISABLED
+        | Flags::READ_ONLY
+        | Flags::INACTIVE
+        | Flags::WRITE_ONLY
+        | Flags::VOLATILE
+        | Flags::HAS_PAYLOAD;
+    for d in handle.query_controls().unwrap_or_default() {
+        if CONTROLS.iter().any(|(_, id)| *id == d.id) || d.flags.intersects(skip) {
+            continue;
+        }
+        let value = match d.typ {
+            control::Type::Integer | control::Type::Menu | control::Type::IntegerMenu => {
+                Value::Integer(d.default)
+            }
+            control::Type::Boolean => Value::Boolean(d.default != 0),
+            _ => continue,
+        };
+        if let Err(error) = handle.set_control(Control { id: d.id, value }) {
+            tracing::debug!(control = %d.name, id = d.id, %error, "could not reset control");
+        }
+    }
 }
 
 impl V4l2 {
