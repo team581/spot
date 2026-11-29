@@ -5,7 +5,7 @@
 //! buffer directory. Segments around robot enables are merged into a recording; the rest age
 //! out. The dashboard replays recordings.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -58,6 +58,7 @@ struct State {
     writer: Option<(McapWriterHandle<BufWriter<File>>, PathBuf, i64)>,
     segments: VecDeque<Segment>,
     next_segment: u64,
+    next_merge: u64,
     config: Option<(RobotConfig, Option<Arc<FieldLayout>>)>,
     fms: Fms,
     window: Window,
@@ -81,6 +82,7 @@ pub struct Recorder {
     stopped: AtomicBool,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     merges: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    in_flight: Arc<Mutex<HashSet<PathBuf>>>,
     dropped: AtomicU64,
     status: Arc<RawChannel>,
     config: Arc<RawChannel>,
@@ -141,6 +143,7 @@ impl Recorder {
                 writer: None,
                 segments: VecDeque::new(),
                 next_segment: 0,
+                next_merge: 0,
                 config: None,
                 fms: Fms::default(),
                 window: Window::default(),
@@ -150,6 +153,7 @@ impl Recorder {
             stopped: AtomicBool::new(false),
             thread: Mutex::new(None),
             merges: Mutex::new(Vec::new()),
+            in_flight: Arc::new(Mutex::new(HashSet::new())),
             dropped: AtomicU64::new(0),
         });
         let weak = Arc::downgrade(&recorder);
@@ -438,10 +442,25 @@ impl Recorder {
         }
     }
 
+    fn reserve_output(&self, name: &str) -> PathBuf {
+        let mut in_flight = self.in_flight.lock().unwrap();
+        let mut output = self.dir.join(format!("{name}.mcap"));
+        for n in 2.. {
+            if !output.exists() && !in_flight.contains(&output) {
+                break;
+            }
+            output = self.dir.join(format!("{name}_{n}.mcap"));
+        }
+        in_flight.insert(output.clone());
+        output
+    }
+
     /// Merges the segments overlapping `start_us..end_us` into a recording in the background.
     fn finish(&self, state: &mut State, Finish { start_us, end_us, name }: Finish) {
         self.close_segment(state, end_us);
-        let staging = self.buffer.join(format!("merge-{name}"));
+        let seq = state.next_merge;
+        state.next_merge += 1;
+        let staging = self.buffer.join(format!("merge-{seq}-{name}"));
         let _ = std::fs::create_dir_all(&staging);
         // Hard links keep segments alive while the buffer moves on.
         let inputs: Vec<PathBuf> = state
@@ -457,19 +476,16 @@ impl Recorder {
             let _ = std::fs::remove_dir_all(staging);
             return;
         }
-        let mut output = self.dir.join(format!("{name}.mcap"));
-        for n in 2.. {
-            if !output.exists() {
-                break;
-            }
-            output = self.dir.join(format!("{name}_{n}.mcap"));
-        }
+        let output = self.reserve_output(&name);
         let dir = self.dir.clone();
+        let in_flight = self.in_flight.clone();
         let handle = std::thread::spawn(move || {
-            match merge(&inputs, &output, nanos(start_us), nanos(end_us)) {
+            let temporary = staging.join("recording.mcap.tmp");
+            match merge(&inputs, &temporary, &output, nanos(start_us), nanos(end_us)) {
                 Ok(()) => tracing::info!(recording = %output.display(), "saved recording"),
                 Err(error) => tracing::error!(%error, "could not save recording"),
             }
+            in_flight.lock().unwrap().remove(&output);
             let _ = std::fs::remove_dir_all(staging);
             prune(&dir);
         });
@@ -508,11 +524,16 @@ const LATCHED: &[&str] = &["/spot/config", "/spot/field"];
 
 /// Writes everything but images first, so a replay can load those small chunks without reading
 /// the images. Latched messages from before `start` are kept.
-fn merge(inputs: &[PathBuf], output: &Path, start: u64, end: u64) -> anyhow::Result<()> {
-    let temporary = output.with_extension("mcap.tmp");
+fn merge(
+    inputs: &[PathBuf],
+    temporary: &Path,
+    output: &Path,
+    start: u64,
+    end: u64,
+) -> anyhow::Result<()> {
     let mut writer = mcap::WriteOptions::new()
         .compression(None)
-        .create(BufWriter::new(File::create(&temporary)?))?;
+        .create(BufWriter::new(File::create(temporary)?))?;
     let mut schemas: HashMap<(String, Vec<u8>), u16> = HashMap::new();
     let mut channels: HashMap<(String, u16), u16> = HashMap::new();
     let mut sequence = 0;
@@ -671,7 +692,12 @@ mod tests {
     fn merge_keeps_latched_messages_and_writes_images_last() {
         let dir = std::env::temp_dir().join(format!("spot-merge-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (a, b, output) = (dir.join("a.mcap"), dir.join("b.mcap"), dir.join("out.mcap"));
+        let (a, b, temporary, output) = (
+            dir.join("a.mcap"),
+            dir.join("b.mcap"),
+            dir.join("out.mcap.tmp"),
+            dir.join("out.mcap"),
+        );
         segment(
             &a,
             &[("/spot/config", 0), ("/c/image", 5), ("/c/detections", 5), ("/c/detections", 15)],
@@ -681,7 +707,7 @@ mod tests {
             &[("/spot/config", 20), ("/c/image", 25), ("/c/detections", 25), ("/c/detections", 40)],
         );
 
-        merge(&[a, b], &output, 10, 30).unwrap();
+        merge(&[a, b], &temporary, &output, 10, 30).unwrap();
 
         let bytes = std::fs::read(&output).unwrap();
         let messages: Vec<_> = mcap::MessageStream::new(&bytes)
@@ -730,6 +756,23 @@ mod tests {
         // 40 ms after first frame, image logs despite negative NT time delta vs pre-sync.
         recorder.write_frame(&mut cameras, frame(3_600_040_000), 10_040_000);
         assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_040_000));
+
+        recorder.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_merges_reserve_distinct_output_paths() {
+        let dir = std::env::temp_dir().join(format!("spot-reserve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let recorder = Recorder::new(&dir);
+
+        let first = recorder.reserve_output("CAVAL_Q12");
+        let second = recorder.reserve_output("CAVAL_Q12");
+        assert_ne!(first, second);
+        assert!(first.ends_with("CAVAL_Q12.mcap"));
+        assert!(second.ends_with("CAVAL_Q12_2.mcap"));
 
         recorder.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
