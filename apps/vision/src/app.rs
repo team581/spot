@@ -365,16 +365,10 @@ impl App {
                 }
             }
         }
+        Self::refresh_statuses(inner);
     }
 
-    fn tick(self: &Arc<Self>) {
-        let devices = self.discovery.devices();
-        let mut inner = self.inner.lock().unwrap();
-        if devices != inner.devices {
-            inner.devices = devices;
-            self.reconcile(&mut inner);
-        }
-        let inner = &mut *inner;
+    fn refresh_statuses(inner: &mut Inner) {
         let mut snapshots = Vec::new();
         if let Some(effective) = &inner.effective {
             for (name, config) in &effective.config.cameras {
@@ -396,6 +390,17 @@ impl App {
             }
         }
         inner.statuses = inner.health.statuses(Instant::now(), snapshots);
+    }
+
+    fn tick(self: &Arc<Self>) {
+        let devices = self.discovery.devices();
+        let mut inner = self.inner.lock().unwrap();
+        if devices != inner.devices {
+            inner.devices = devices;
+            self.reconcile(&mut inner);
+        } else {
+            Self::refresh_statuses(&mut inner);
+        }
         if monotonic_us().saturating_sub(self.tokio_heartbeat_us.load(Ordering::Relaxed))
             < 5_000_000
         {
@@ -1070,6 +1075,31 @@ mod tests {
         assert!(rebooted.config().error.is_none());
         assert_eq!(rebooted.config().config.unwrap().cameras["front"].serial, "ABC");
         assert_eq!(rebooted.config().field_layout.as_ref().unwrap().tags.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn reconcile_updates_camera_statuses_immediately() {
+        let state = std::env::temp_dir().join(format!("spot-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).unwrap();
+        let app = App::new(
+            &state,
+            None,
+            None,
+            Build { version: None, revision: None, commit_time: None },
+            Recorder::new(&state),
+        );
+        app.set_input(
+            ROBOT_CONFIG,
+            "[cameras.front]\nserial = \"MISSING\"\nrequired = true\n".into(),
+        );
+        let inner = app.inner.lock().unwrap();
+        assert_eq!(inner.statuses.len(), 1);
+        assert_eq!(inner.statuses[0].name, "front");
+        assert_eq!(inner.statuses[0].state, CameraState::Disconnected);
+        drop(inner);
 
         let _ = std::fs::remove_dir_all(&state);
     }
