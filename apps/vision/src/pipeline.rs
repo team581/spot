@@ -146,17 +146,20 @@ fn capture_loop(shared: &Shared) {
             if shared.stop.load(Ordering::Relaxed) {
                 return;
             }
-            {
+            let updated_controls = {
                 let current = shared.target.lock().unwrap();
                 if current.device != target.device || current.mode != target.mode {
                     break Ok(());
                 }
-                if current.controls != controls {
+                (current.controls != controls).then(|| {
                     controls = current.controls.clone();
-                    if let Err(error) = source.apply(&controls) {
-                        tracing::warn!(camera = %shared.name, %error, "could not set controls");
-                    }
-                }
+                    controls.clone()
+                })
+            };
+            if let Some(controls) = updated_controls
+                && let Err(error) = source.apply(&controls)
+            {
+                tracing::warn!(camera = %shared.name, %error, "could not set controls");
             }
             match source.next() {
                 Ok(frame) => {
