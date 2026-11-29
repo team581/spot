@@ -285,7 +285,13 @@ extern "C" int32_t spot_dense_run(spot_dense *self, const uint8_t *image,
                                        self->stream);
   if (status == cudaSuccess) {
     sample_kernel<<<patches, dim3(32, 32), 0, self->stream>>>(self->upload, self->width, p);
+    status = cudaGetLastError();
+  }
+  if (status == cudaSuccess) {
     mask_kernel<<<self->regions, 256, 0, self->stream>>>(p);
+    status = cudaGetLastError();
+  }
+  if (status == cudaSuccess) {
     status = cudaMemcpyAsync(self->host_masks, self->masks, self->mask_words * 4,
                              cudaMemcpyDeviceToHost, self->stream);
     const cudaError_t sync = cudaStreamSynchronize(self->stream);
