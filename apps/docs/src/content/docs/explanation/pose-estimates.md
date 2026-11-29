@@ -48,7 +48,7 @@ Most robot code should keep x, y, and yaw and trust the gyro for the rest.
 A single tag seen nearly head-on has two poses that fit it almost equally well, mirror images across the tag's plane.
 Spot can't tell them apart from the image, so it reports both: the better fit as `primary` and the other as `alternate`.
 Robot code can pick between them with information Spot doesn't have, usually the gyro's heading.
-Spot only reports an alternate that fits within three times the primary's error.
+Spot only reports an alternate that fits within three times the primary's error (with a 1 px floor on the primary's error, so a sub-pixel primary fit doesn't hide a plausible mirror pose).
 With several tags in view the mirror pose fits far worse, so `alternate` is usually absent.
 
 ## Timestamps
