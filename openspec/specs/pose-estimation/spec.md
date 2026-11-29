@@ -40,12 +40,12 @@ When the visible tags barely constrain height, roll, and pitch, estimates SHALL 
 
 ### Requirement: Primary and alternate candidates
 
-Each estimate SHALL report the best-fitting pose as `primary` and MAY report a second plausible pose as `alternate`, only when it fits within three times the primary's reprojection error.
+Each estimate SHALL report the best-fitting pose as `primary` and MAY report a second plausible pose as `alternate`, only when it fits within three times the primary's reprojection error (with a 1 px floor on the primary's error).
 
 #### Scenario: One tag seen head-on
 
 - **WHEN** a single tag is seen nearly head-on
-- **THEN** the mirror-image pose is reported as `alternate` when it fits within three times the primary's error, so robot code can choose by heading
+- **THEN** the mirror-image pose is reported as `alternate` when it fits within three times the primary's error (using a 1 px floor on the primary's error), so robot code can choose by heading
 
 ### Requirement: No trust policy in Spot
 
