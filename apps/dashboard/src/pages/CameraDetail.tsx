@@ -145,8 +145,10 @@ function NumericControl({
 
 function Settings({ name }: { name: string }) {
 	const edit = useEditOverrides();
-	const camera = useConfig().data?.config?.cameras?.[name];
-	const device = useDevices().data?.find((d) => d.camera === name);
+	const config = useConfig();
+	const devices = useDevices();
+	const camera = config.data?.config?.cameras?.[name];
+	const device = devices.data?.find((d) => d.camera === name);
 	const controls = camera?.controls ?? {};
 	const mode = camera?.mode ?? '';
 	const modes = device?.modes.includes(mode) || !mode ? (device?.modes ?? []) : [mode, ...(device?.modes ?? [])];
@@ -205,7 +207,7 @@ function Settings({ name }: { name: string }) {
 					set(['controls', 'gain'], v, done);
 				}}
 			/>
-			<ErrorText error={edit.error} />
+			<ErrorText error={edit.error ?? config.error ?? devices.error} />
 		</Panel>
 	);
 }
@@ -283,8 +285,8 @@ export default function CameraDetail() {
 			<PageTitle>{name}</PageTitle>
 			<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
 				<div className="flex min-w-0 flex-col gap-6">
-					<LiveView camera={name} />
-					<Detections name={name} />
+					<LiveView key={name} camera={name} />
+					<Detections key={name} name={name} />
 				</div>
 				<div className="flex flex-col gap-6">
 					<Panel title="Status">
