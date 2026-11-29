@@ -449,17 +449,13 @@ impl Charuco {
         }
         let all: Vec<usize> = (0..views.len()).collect();
         let (calibration, errors) = self.calibrate(views, &all, size)?;
-        let median = median(&errors);
-        let mad = median_abs(&errors, median);
-        let limit = median + 3.0 * 1.4826 * mad;
-        let (used, rejected): (Vec<usize>, Vec<usize>) =
-            all.iter().partition(|&&i| errors[i] <= limit);
-        let calibration = if rejected.is_empty() || used.len() < 4 {
-            calibration
-        } else {
-            self.calibrate(views, &used, size)?.0
+        let (used, rejected) = filter_inliers(&errors)?;
+        let calibration =
+            if rejected.is_empty() { calibration } else { self.calibrate(views, &used, size)?.0 };
+        let Some(rms) = calibration.rms.filter(|r| r.is_finite()) else {
+            return Err("Calibration produced non-finite reprojection error".into());
         };
-        let accepted = calibration.rms.is_some_and(|rms| rms <= MAX_RMS);
+        let accepted = rms <= MAX_RMS;
         Ok(Solution { calibration, used, rejected, accepted })
     }
 
@@ -519,6 +515,22 @@ impl Drop for Charuco {
         // SAFETY: created by `spot_charuco_new` and freed once.
         unsafe { spot_charuco_free(self.raw) }
     }
+}
+
+fn filter_inliers(errors: &[f64]) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let median = median(errors);
+    let mad = median_abs(errors, median);
+    let limit = median + 3.0 * 1.4826 * mad;
+    let (used, rejected): (Vec<usize>, Vec<usize>) =
+        (0..errors.len()).partition(|&i| errors[i] <= limit);
+    if used.len() < MIN_FRAMES {
+        return Err(format!(
+            "Only {} of {} views agreed cleanly (need at least {MIN_FRAMES})",
+            used.len(),
+            errors.len(),
+        ));
+    }
+    Ok((used, rejected))
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -658,5 +670,18 @@ mod tests {
 
         let overflowing = Board { squares_x: 65_536, squares_y: 65_536, ..Board::default() };
         assert!(Charuco::new(&overflowing).is_err());
+    }
+
+    #[test]
+    fn filter_inliers_requires_minimum_views_after_pruning() {
+        let mut too_few = vec![0.2; MIN_FRAMES - 1];
+        too_few.push(50.0);
+        assert!(filter_inliers(&too_few).is_err());
+
+        let mut just_enough = vec![0.2; MIN_FRAMES];
+        just_enough.push(50.0);
+        let (used, rejected) = filter_inliers(&just_enough).unwrap();
+        assert_eq!(used.len(), MIN_FRAMES);
+        assert_eq!(rejected, vec![MIN_FRAMES]);
     }
 }
