@@ -133,14 +133,14 @@ impl Detector {
             let mask = self.dense.mask(k);
             blobs::candidates(level, mask, &mut self.scratch, &mut candidates);
             for candidate in &candidates {
-                let centre = candidate.corners.iter().fold(Vec2::default(), |a, &p| a + p) * 0.25;
+                let centre = centroid(&candidate.corners);
                 if found.iter().any(|f| contains(&f.quad, centre)) {
                     continue;
                 }
                 if let Some(f) =
                     examine(&self.config, &self.codebook, &mut self.points, image, candidate)
                 {
-                    found.push(f);
+                    push_found(&mut found, f);
                 }
             }
         }
@@ -261,7 +261,56 @@ fn examine(
     })
 }
 
+fn centroid(quad: &[Vec2; 4]) -> Vec2 {
+    quad.iter().fold(Vec2::default(), |a, &p| a + p) * 0.25
+}
+
+/// Inserts a refined detection unless it overlaps an existing detection of the same tag ID,
+/// keeping whichever has fewer corrected bits and higher decision margin.
+fn push_found(found: &mut Vec<Found>, f: Found) {
+    let centre = centroid(&f.quad);
+    if let Some(existing) = found.iter_mut().find(|existing| {
+        existing.tag.id == f.tag.id
+            && (contains(&existing.quad, centre) || contains(&f.quad, centroid(&existing.quad)))
+    }) {
+        let better = f.tag.hamming < existing.tag.hamming
+            || (f.tag.hamming == existing.tag.hamming
+                && f.tag.decision_margin > existing.tag.decision_margin);
+        if better {
+            *existing = f;
+        }
+        return;
+    }
+    found.push(f);
+}
+
 /// Whether `p` is inside the clockwise convex quad.
 fn contains(quad: &[Vec2; 4], p: Vec2) -> bool {
     (0..4).all(|i| (quad[(i + 1) % 4] - quad[i]).cross(p - quad[i]) >= 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found_tag(id: u32, hamming: u32, margin: f32, x0: f32, x1: f32) -> Found {
+        Found {
+            tag: Tag { id, hamming, decision_margin: margin, corners: [[0.0; 2]; 4] },
+            quad: [Vec2::new(x0, x0), Vec2::new(x1, x0), Vec2::new(x1, x1), Vec2::new(x0, x1)],
+        }
+    }
+
+    #[test]
+    fn push_found_deduplicates_overlapping_same_id_keeping_better() {
+        let mut found = Vec::new();
+        push_found(&mut found, found_tag(7, 1, 20.0, 10.0, 50.0));
+        push_found(&mut found, found_tag(7, 0, 15.0, 12.0, 48.0));
+        push_found(&mut found, found_tag(8, 0, 30.0, 12.0, 48.0));
+        push_found(&mut found, found_tag(7, 0, 25.0, 100.0, 140.0));
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[0].tag.id, 7);
+        assert_eq!(found[0].tag.hamming, 0);
+        assert_eq!(found[1].tag.id, 8);
+        assert_eq!(found[2].quad[0], Vec2::new(100.0, 100.0));
+    }
 }
