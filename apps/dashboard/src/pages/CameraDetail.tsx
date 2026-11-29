@@ -50,15 +50,17 @@ function ControlSlider({
 					min={range.min}
 					max={range.max}
 					step={range.step || 1}
-					value={shown}
+					value={[shown]}
 					onValueChange={(v) => {
-						if (typeof v === 'number') {
-							setDraft(v);
+						const next = Array.isArray(v) ? v[0] : v;
+						if (typeof next === 'number') {
+							setDraft(next);
 						}
 					}}
 					onValueCommitted={(v) => {
-						if (typeof v === 'number') {
-							onChange(v, () => {
+						const next = Array.isArray(v) ? v[0] : v;
+						if (typeof next === 'number') {
+							onChange(next, () => {
 								setDraft(undefined);
 							});
 						}
