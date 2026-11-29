@@ -248,7 +248,13 @@ async fn stop_calibration(State(app): AppState, Path(camera): Path<String>) -> S
 }
 
 /// Pauses or resumes capturing views automatically as the board moves.
-#[utoipa::path(put, path = "/api/calibration/{camera}/capturing", params(("camera" = String, Path)), request_body = bool, responses((status = 200, body = CalibrationView), (status = 409, body = String)))]
+#[utoipa::path(
+    put,
+    path = "/api/calibration/{camera}/capturing",
+    params(("camera" = String, Path)),
+    request_body(content = bool, content_type = "application/json"),
+    responses((status = 200, body = CalibrationView), (status = 409, body = String)),
+)]
 async fn set_capturing(
     State(app): AppState,
     Path(camera): Path<String>,

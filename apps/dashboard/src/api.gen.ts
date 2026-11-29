@@ -780,7 +780,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'text/plain': boolean;
+				'application/json': boolean;
 			};
 		};
 		responses: {
