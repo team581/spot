@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use foxglove::messages::{CompressedImage, Log, Timestamp};
@@ -80,6 +80,7 @@ pub struct Recorder {
     buffer: PathBuf,
     state: Mutex<State>,
     work: SyncSender<Work>,
+    tick_due: AtomicBool,
     stopped: AtomicBool,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     merges: Mutex<Vec<std::thread::JoinHandle<()>>>,
@@ -148,6 +149,7 @@ impl Recorder {
                 window: Window::default(),
             }),
             work,
+            tick_due: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
             thread: Mutex::new(None),
             merges: Mutex::new(Vec::new()),
@@ -164,17 +166,14 @@ impl Recorder {
                         Work::Frame { result, time_us } => {
                             recorder.write_frame(&mut cameras, *result, time_us);
                         }
-                        Work::Tick => {
-                            recorder.rotate_if_due();
-                            let dropped = recorder.dropped.swap(0, Ordering::Relaxed);
-                            if dropped != 0 {
-                                tracing::warn!(dropped, "recording fell behind; skipped frames");
-                            }
-                        }
+                        Work::Tick => recorder.run_tick(),
                         Work::Shutdown => {
                             recorder.flush_on_shutdown();
                             break;
                         }
+                    }
+                    if recorder.tick_due.swap(false, Ordering::AcqRel) {
+                        recorder.run_tick();
                     }
                 }
             })
@@ -375,7 +374,17 @@ impl Recorder {
         if self.stopped.load(Ordering::Acquire) {
             return;
         }
-        let _ = self.work.try_send(Work::Tick);
+        if let Err(TrySendError::Full(_)) = self.work.try_send(Work::Tick) {
+            self.tick_due.store(true, Ordering::Release);
+        }
+    }
+
+    fn run_tick(&self) {
+        self.rotate_if_due();
+        let dropped = self.dropped.swap(0, Ordering::Relaxed);
+        if dropped != 0 {
+            tracing::warn!(dropped, "recording fell behind; skipped frames");
+        }
     }
 
     /// Rotates segments and starts or finishes enable-triggered recordings.
