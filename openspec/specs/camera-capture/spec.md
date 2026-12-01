@@ -36,7 +36,7 @@ Each configured camera SHALL be matched by its required `serial`, and by its opt
 
 ### Requirement: Limited camera controls
 
-Spot SHALL expose only mode, `auto_exposure` (`manual` or `aperture_priority`), `exposure_time_absolute`, and `gain`. Every other control, and any of these left unset, SHALL be reset to the camera's default.
+Spot SHALL expose only mode, `auto_exposure` (`manual` or `aperture_priority`), `exposure_time_absolute`, and `gain`. Any of these left unset SHALL be reset to the camera's default.
 
 #### Scenario: Unset control
 

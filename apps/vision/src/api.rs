@@ -118,6 +118,7 @@ struct SetSerial {
     /// Device node, from `/api/devices`.
     path: String,
     /// 1 to 48 ASCII letters and digits.
+    #[schema(min_length = 1, max_length = 48, pattern = "^[A-Za-z0-9]+$")]
     serial: String,
 }
 
@@ -128,6 +129,9 @@ async fn set_serial(
     State(app): AppState,
     Json(request): Json<SetSerial>,
 ) -> Result<StatusCode, (StatusCode, String)> {
+    if !crate::camera::swyft::valid_serial(&request.serial) {
+        return Err(conflict("a serial must be 1 to 48 letters and digits".into()));
+    }
     tokio::task::spawn_blocking(move || app.set_serial(&request.path, &request.serial))
         .await
         .map_err(|e| conflict(e.to_string()))?
