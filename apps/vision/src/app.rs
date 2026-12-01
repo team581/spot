@@ -1,8 +1,10 @@
 //! Spot's state: configuration sources, cameras, and status reporting.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -73,8 +75,10 @@ struct Effective {
 struct Inner {
     settings: Settings,
     robot_config: Option<String>,
+    valid_robot_config: Option<String>,
     robot_config_live: bool,
     field_layout: Option<String>,
+    valid_field_layout: Option<String>,
     overrides: Map<String, Value>,
     merged: String,
     /// The last valid configuration keeps running while a newer one is invalid.
@@ -142,6 +146,7 @@ pub struct App {
     discovery: Discovery,
     nt: OnceLock<Arc<Nt>>,
     servers: watch::Sender<Vec<String>>,
+    tokio_heartbeat_us: AtomicI64,
     inner: Mutex<Inner>,
 }
 
@@ -150,11 +155,36 @@ const ROBOT_CONFIG: &str = "robot-config.toml";
 const FIELD_LAYOUT: &str = "field-layout.json";
 const OVERRIDES: &str = "overrides.json";
 
-fn write_atomic(path: &Path, contents: &[u8]) {
+fn evaluate(
+    robot_config: Option<&str>,
+    field_layout: Option<&str>,
+    overrides: &Map<String, Value>,
+) -> Result<(String, Effective), String> {
+    let robot = robot_config.unwrap_or("");
+    let merged = overrides::merge(robot, overrides)?;
+    let config = RobotConfig::parse(&merged)?;
+    let layout = field_layout.map(FieldLayout::parse).transpose()?;
+    Ok((merged, Effective { config, layout: layout.map(Arc::new) }))
+}
+
+fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let temporary = path.with_extension("tmp");
-    let result =
-        std::fs::write(&temporary, contents).and_then(|()| std::fs::rename(&temporary, path));
-    if let Err(error) = result {
+    let mut file = File::create(&temporary)?;
+    file.write_all(contents)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, path)?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent()
+        && let Ok(dir) = File::open(dir)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+fn save_atomic(path: &Path, contents: &[u8]) {
+    if let Err(error) = write_atomic(path, contents) {
         tracing::error!(path = %path.display(), %error, "could not save");
     }
 }
@@ -173,6 +203,12 @@ impl App {
             .unwrap_or(Settings { team: default_team, ..Default::default() });
         let overrides =
             read(OVERRIDES).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let cached_config = read(ROBOT_CONFIG);
+        let cached_layout = read(FIELD_LAYOUT);
+        let valid_robot_config =
+            cached_config.as_ref().filter(|c| RobotConfig::parse(c).is_ok()).cloned();
+        let valid_field_layout =
+            cached_layout.as_ref().filter(|l| FieldLayout::parse(l).is_ok()).cloned();
         let app = Arc::new(App {
             state_dir: state_dir.to_path_buf(),
             system: Default::default(),
@@ -181,11 +217,14 @@ impl App {
             discovery: Discovery::new(replay),
             nt: OnceLock::new(),
             servers: watch::Sender::new(settings.servers()),
+            tokio_heartbeat_us: AtomicI64::new(monotonic_us()),
             inner: Mutex::new(Inner {
                 settings,
-                robot_config: read(ROBOT_CONFIG),
+                robot_config: cached_config,
+                valid_robot_config,
                 robot_config_live: false,
-                field_layout: read(FIELD_LAYOUT),
+                field_layout: cached_layout,
+                valid_field_layout,
                 overrides,
                 merged: String::new(),
                 effective: None,
@@ -225,11 +264,13 @@ impl App {
                 }
             })
             .unwrap();
+        self.tokio_heartbeat_us.store(monotonic_us(), Ordering::Relaxed);
         let app = self.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(250));
             loop {
                 interval.tick().await;
+                app.tokio_heartbeat_us.store(monotonic_us(), Ordering::Relaxed);
                 app.publish_status();
                 app.recorder.status(&app.status());
             }
@@ -243,23 +284,22 @@ impl App {
     /// Rebuilds the effective config from its sources and applies it to cameras.
     fn recompute(self: &Arc<Self>, inner: &mut Inner) {
         if let Some(robot) =
-            inner.robot_config.as_deref().and_then(|t| overrides::toml_to_json(t).ok())
+            inner.valid_robot_config.as_deref().and_then(|t| overrides::toml_to_json(t).ok())
         {
             let before = inner.overrides.clone();
             overrides::prune(&robot, &mut inner.overrides);
             if inner.overrides != before {
-                write_atomic(
+                save_atomic(
                     &self.state_dir.join(OVERRIDES),
                     &serde_json::to_vec_pretty(&inner.overrides).unwrap(),
                 );
             }
         }
-        let robot = inner.robot_config.as_deref().unwrap_or("");
-        let result = overrides::merge(robot, &inner.overrides).and_then(|merged| {
-            let config = RobotConfig::parse(&merged)?;
-            let layout = inner.field_layout.as_deref().map(FieldLayout::parse).transpose()?;
-            Ok((merged, Effective { config, layout: layout.map(Arc::new) }))
-        });
+        let result = evaluate(
+            inner.robot_config.as_deref(),
+            inner.field_layout.as_deref(),
+            &inner.overrides,
+        );
         let error = match result {
             Ok((merged, effective)) => {
                 self.recorder.set_config(&effective.config, effective.layout.clone());
@@ -267,7 +307,22 @@ impl App {
                 inner.effective = Some(effective);
                 None
             }
-            Err(error) => Some(error),
+            Err(error) => {
+                if let Ok((merged, effective)) = evaluate(
+                    inner.valid_robot_config.as_deref(),
+                    inner.valid_field_layout.as_deref(),
+                    &inner.overrides,
+                ) && inner
+                    .effective
+                    .as_ref()
+                    .is_none_or(|e| merged != inner.merged || e.layout != effective.layout)
+                {
+                    self.recorder.set_config(&effective.config, effective.layout.clone());
+                    inner.merged = merged;
+                    inner.effective = Some(effective);
+                }
+                Some(error)
+            }
         };
         if error != inner.config_error {
             match &error {
@@ -310,16 +365,10 @@ impl App {
                 }
             }
         }
+        Self::refresh_statuses(inner);
     }
 
-    fn tick(self: &Arc<Self>) {
-        let devices = self.discovery.devices();
-        let mut inner = self.inner.lock().unwrap();
-        if devices != inner.devices {
-            inner.devices = devices;
-            self.reconcile(&mut inner);
-        }
-        let inner = &mut *inner;
+    fn refresh_statuses(inner: &mut Inner) {
         let mut snapshots = Vec::new();
         if let Some(effective) = &inner.effective {
             for (name, config) in &effective.config.cameras {
@@ -341,7 +390,22 @@ impl App {
             }
         }
         inner.statuses = inner.health.statuses(Instant::now(), snapshots);
-        let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
+    }
+
+    fn tick(self: &Arc<Self>) {
+        let devices = self.discovery.devices();
+        let mut inner = self.inner.lock().unwrap();
+        if devices != inner.devices {
+            inner.devices = devices;
+            self.reconcile(&mut inner);
+        } else {
+            Self::refresh_statuses(&mut inner);
+        }
+        if monotonic_us().saturating_sub(self.tokio_heartbeat_us.load(Ordering::Relaxed))
+            < 5_000_000
+        {
+            let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
+        }
     }
 
     fn state(&self, inner: &Inner) -> (SpotState, String) {
@@ -378,15 +442,27 @@ impl App {
     /// Replaces a robot-provided input and caches it for bench use without a robot.
     fn set_input(self: &Arc<Self>, file: &str, value: String) {
         let mut inner = self.inner.lock().unwrap();
-        let slot =
-            if file == ROBOT_CONFIG { &mut inner.robot_config } else { &mut inner.field_layout };
-        if slot.as_ref() == Some(&value) {
-            inner.robot_config_live |= file == ROBOT_CONFIG;
+        let is_config = file == ROBOT_CONFIG;
+        let current = if is_config { &inner.robot_config } else { &inner.field_layout };
+        if current.as_ref() == Some(&value) {
+            inner.robot_config_live |= is_config;
             return;
         }
-        write_atomic(&self.state_dir.join(file), value.as_bytes());
-        *slot = Some(value);
-        inner.robot_config_live |= file == ROBOT_CONFIG;
+        let valid = if is_config {
+            RobotConfig::parse(&value).is_ok()
+        } else {
+            FieldLayout::parse(&value).is_ok()
+        };
+        if valid {
+            save_atomic(&self.state_dir.join(file), value.as_bytes());
+            if is_config {
+                inner.valid_robot_config = Some(value.clone());
+            } else {
+                inner.valid_field_layout = Some(value.clone());
+            }
+        }
+        *if is_config { &mut inner.robot_config } else { &mut inner.field_layout } = Some(value);
+        inner.robot_config_live |= is_config;
         self.recompute(&mut inner);
     }
 
@@ -553,12 +629,19 @@ impl App {
         overrides: Map<String, Value>,
     ) -> Result<ConfigView, String> {
         let mut inner = self.inner.lock().unwrap();
-        let robot = inner.robot_config.as_deref().unwrap_or("");
+        let robot = if inner.robot_config.as_deref().is_some_and(|t| {
+            overrides::merge(t, &overrides).and_then(|m| RobotConfig::parse(&m)).is_ok()
+        }) {
+            inner.robot_config.as_deref().unwrap_or("")
+        } else {
+            inner.valid_robot_config.as_deref().unwrap_or("")
+        };
         RobotConfig::parse(&overrides::merge(robot, &overrides)?)?;
         write_atomic(
             &self.state_dir.join(OVERRIDES),
             &serde_json::to_vec_pretty(&overrides).unwrap(),
-        );
+        )
+        .map_err(|e| format!("Could not save overrides: {e}"))?;
         inner.overrides = overrides;
         self.recompute(&mut inner);
         drop(inner);
@@ -570,13 +653,20 @@ impl App {
     }
 
     pub fn set_settings(&self, settings: Settings) -> Result<(), String> {
+        if let Some(team) = settings.team
+            && !(1..=25599).contains(&team)
+        {
+            return Err(format!("Team number must be between 1 and 25599, got {team}"));
+        }
         Charuco::new(&settings.calibration_board)?;
+        let mut inner = self.inner.lock().unwrap();
         write_atomic(
             &self.state_dir.join(SETTINGS),
             &serde_json::to_vec_pretty(&settings).unwrap(),
-        );
+        )
+        .map_err(|e| format!("Could not save settings: {e}"))?;
         self.servers.send_replace(settings.servers());
-        self.inner.lock().unwrap().settings = settings;
+        inner.settings = settings;
         Ok(())
     }
 
@@ -893,5 +983,124 @@ mod tests {
         .expect("assigning the device should end the preview");
         app.set_overrides(Map::new()).unwrap();
         std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn validates_team_number_and_persists_settings() {
+        let state = std::env::temp_dir().join(format!("spot-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).unwrap();
+        let app = App::new(
+            &state,
+            None,
+            None,
+            Build { version: None, revision: None, commit_time: None },
+            Recorder::new(&state),
+        );
+
+        assert!(app.set_settings(Settings { team: Some(0), ..Default::default() }).is_err());
+        assert!(app.set_settings(Settings { team: Some(25600), ..Default::default() }).is_err());
+        assert!(app.settings().team.is_none());
+
+        app.set_settings(Settings { team: Some(581), ..Default::default() }).unwrap();
+        assert_eq!(app.settings().team, Some(581));
+        let saved: Settings =
+            serde_json::from_str(&std::fs::read_to_string(state.join(SETTINGS)).unwrap()).unwrap();
+        assert_eq!(saved.team, Some(581));
+
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn invalid_robot_config_keeps_valid_disk_cache_and_allows_clearing_overrides() {
+        let state = std::env::temp_dir().join(format!("spot-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).unwrap();
+        let build = || Build { version: None, revision: None, commit_time: None };
+        let app = App::new(&state, None, None, build(), Recorder::new(&state));
+
+        let valid = "[cameras.front]\nserial = \"ABC\"\n";
+        app.set_input(ROBOT_CONFIG, valid.into());
+        assert!(app.config().error.is_none());
+        assert_eq!(app.config().config.unwrap().cameras["front"].serial, "ABC");
+
+        let overrides =
+            serde_json::json!({ "cameras": { "front": { "controls": { "gain": 20 } } } });
+        app.set_overrides(overrides.as_object().unwrap().clone()).unwrap();
+        assert_eq!(app.config().config.unwrap().cameras["front"].controls.gain, Some(20));
+
+        let invalid = "[cameras.front\nbad syntax";
+        app.set_input(ROBOT_CONFIG, invalid.into());
+        assert!(app.config().error.is_some());
+        assert_eq!(app.config().robot_config.as_deref(), Some(invalid));
+        // On-disk cache still has the last valid config, and overrides can still be cleared.
+        assert_eq!(std::fs::read_to_string(state.join(ROBOT_CONFIG)).unwrap(), valid);
+        app.set_overrides(Map::new()).unwrap();
+        assert!(app.config().overrides.is_empty());
+        assert_eq!(app.config().config.unwrap().cameras["front"].controls.gain, None);
+
+        // Sending the previously valid config again clears the error.
+        app.set_input(ROBOT_CONFIG, valid.into());
+        assert!(app.config().error.is_none());
+
+        // Sending a bad config does not break rebooting from the valid disk cache.
+        app.set_input(ROBOT_CONFIG, invalid.into());
+        assert!(app.config().error.is_some());
+
+        // A valid field layout arriving while config is invalid still takes effect and persists,
+        // while an invalid field layout preserves the valid disk cache.
+        let layout_one = serde_json::json!({
+            "tags": [{
+                "ID": 1,
+                "pose": {
+                    "translation": { "x": 1.0, "y": 2.0, "z": 0.5 },
+                    "rotation": { "quaternion": { "W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0 } }
+                }
+            }],
+            "field": { "length": 16.5, "width": 8.2 }
+        })
+        .to_string();
+        app.set_input(FIELD_LAYOUT, layout_one.clone());
+        assert!(app.config().error.is_some());
+        assert_eq!(app.config().field_layout.as_ref().unwrap().tags.len(), 1);
+        assert_eq!(std::fs::read_to_string(state.join(FIELD_LAYOUT)).unwrap(), layout_one);
+
+        app.set_input(FIELD_LAYOUT, "{not json".into());
+        assert!(app.config().error.is_some());
+        assert_eq!(app.config().field_layout.as_ref().unwrap().tags.len(), 1);
+        assert_eq!(std::fs::read_to_string(state.join(FIELD_LAYOUT)).unwrap(), layout_one);
+
+        drop(app);
+        let rebooted = App::new(&state, None, None, build(), Recorder::new(&state));
+        assert!(rebooted.config().error.is_none());
+        assert_eq!(rebooted.config().config.unwrap().cameras["front"].serial, "ABC");
+        assert_eq!(rebooted.config().field_layout.as_ref().unwrap().tags.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn reconcile_updates_camera_statuses_immediately() {
+        let state = std::env::temp_dir().join(format!("spot-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).unwrap();
+        let app = App::new(
+            &state,
+            None,
+            None,
+            Build { version: None, revision: None, commit_time: None },
+            Recorder::new(&state),
+        );
+        app.set_input(
+            ROBOT_CONFIG,
+            "[cameras.front]\nserial = \"MISSING\"\nrequired = true\n".into(),
+        );
+        let inner = app.inner.lock().unwrap();
+        assert_eq!(inner.statuses.len(), 1);
+        assert_eq!(inner.statuses[0].name, "front");
+        assert_eq!(inner.statuses[0].state, CameraState::Disconnected);
+        drop(inner);
+
+        let _ = std::fs::remove_dir_all(&state);
     }
 }
