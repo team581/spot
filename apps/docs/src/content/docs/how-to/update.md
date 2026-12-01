@@ -55,9 +55,6 @@ mise run jetson:ssh -- sudo nixos-rebuild switch --rollback
 
 If SSH doesn't work, pick an older generation from the Jetson's boot menu.
 
-Rolling back doesn't restore Spot's saved state in `/var/lib/spot-vision`.
-Copy that directory off the Jetson first if the new build might change it.
-
 ## Read the service logs
 
 ```sh
