@@ -17,7 +17,7 @@ Recordings SHALL be MCAP files that open in Foxglove, and the dashboard's live v
 
 ### Requirement: Recording contents
 
-A recording SHALL contain each camera's images at up to 30 FPS, tag detections (corners and IDs) and estimates at full rate, camera status, the effective config and field layout at start and on every change, and service logs.
+A recording SHALL contain each camera's images at up to 30 FPS, tag detections (corners and IDs) and estimates at full rate, camera status, Jetson temperatures, power rails, fan speed, and load twice a second, the effective config and field layout at start and on every change, and service logs.
 
 #### Scenario: Recording cannot keep up
 

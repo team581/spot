@@ -219,8 +219,11 @@ impl App {
         std::thread::Builder::new()
             .name("supervisor".into())
             .spawn(move || {
+                // Separate from the dashboard's reader so each keeps its own CPU baseline.
+                let system = crate::system::System::default();
                 loop {
                     app.tick();
+                    app.recorder.system(&system.read(&app.state_dir));
                     std::thread::sleep(Duration::from_millis(500));
                 }
             })
