@@ -59,6 +59,18 @@
     # These are the policies selected by Seeed's factory image on the 8GB module.
     services.nvfancontrol.enable = true;
     services.nvpmodel.configFile = "${pkgs.nvidia-jetpack.l4t-nvpmodel}/etc/nvpmodel/nvpmodel_p3767_0003_super.conf";
+    # The conf's default is mode 1 (25W). Mode 2 is MAXN_SUPER, which removes the power cap.
+    services.nvpmodel.profileNumber = 2;
+    # A package update could renumber the modes, so fail the unit unless the board really
+    # reports MAXN_SUPER afterwards.
+    systemd.services.nvpmodel.serviceConfig.ExecStartPost =
+      pkgs.writeShellScript "nvpmodel-check-maxn" ''
+        mode=$(${pkgs.nvidia-jetpack.l4t-nvpmodel}/bin/nvpmodel -f /etc/nvpmodel.conf -q) || exit 1
+        case "$mode" in
+          *MAXN_SUPER*) ;;
+          *) echo "nvpmodel is not in MAXN_SUPER: $mode" >&2; exit 1 ;;
+        esac
+      '';
     # Waking the GPU from engine-level power gating adds about half a millisecond to the
     # first kernel after each idle gap, which is every camera frame.
     services.udev.extraRules = ''
