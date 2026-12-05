@@ -20,7 +20,10 @@ mod image;
 mod tag36h11;
 
 use decode::{Codebook, DecodeParams};
+pub use edges::CornerCovariance;
 use edges::Search;
+#[cfg(test)]
+pub use edges::edge_bias;
 pub use geometry::Lens;
 use geometry::{Homography, Vec2};
 pub use image::ImageView;
@@ -62,6 +65,9 @@ pub struct Tag {
     /// Pixel corners with pixel centres at integer coordinates: bottom-left, bottom-right,
     /// top-right, top-left of the upright tag (upstream AprilTag's order).
     pub corners: [[f64; 2]; 4],
+    /// Covariance of `corners` in pixels², ordered x0, y0, x1, y1, ..., from the scatter of the
+    /// edge measurements their sides were fit to.
+    pub covariance: CornerCovariance,
 }
 
 pub struct Detector {
@@ -78,7 +84,7 @@ pub struct Detector {
     codebook: Codebook,
     scratch: blobs::Scratch,
     candidates: Vec<blobs::Candidate>,
-    points: Vec<(Vec2, f32)>,
+    edges: edges::Scratch,
 }
 
 struct Found {
@@ -107,7 +113,7 @@ impl Detector {
             codebook: Codebook::tag36h11(),
             scratch: blobs::Scratch::default(),
             candidates: Vec::new(),
-            points: Vec::new(),
+            edges: edges::Scratch::default(),
         })
     }
 
@@ -138,7 +144,7 @@ impl Detector {
                     continue;
                 }
                 if let Some(f) =
-                    examine(&self.config, &self.codebook, &mut self.points, image, candidate)
+                    examine(&self.config, &self.codebook, &mut self.edges, image, candidate)
                 {
                     push_found(&mut found, f);
                 }
@@ -169,7 +175,7 @@ fn params(config: &Config, max_hamming: u32, average: bool) -> DecodeParams {
 fn examine(
     config: &Config,
     codebook: &Codebook,
-    points: &mut Vec<(Vec2, f32)>,
+    scratch: &mut edges::Scratch,
     image: &ImageView,
     candidate: &blobs::Candidate,
 ) -> Option<Found> {
@@ -197,10 +203,10 @@ fn examine(
         max_points: 8,
         min_gradient,
     };
-    let quad = edges::fit_quad(image, &candidate.corners, &coarse, None, points)?;
+    let quad = edges::fit_quad(image, &candidate.corners, &coarse, None, scratch)?;
     // Read loosely first: most non-tags fail here, before any refinement.
     let loose = params(config, config.max_hamming.clamp(2, 3), false);
-    let h = Homography::from_corners(&quad)?;
+    let h = Homography::from_corners(&quad.corners)?;
     let quad = match decode::decode(image, &h, codebook, &loose) {
         Ok(_) => quad,
         Err(decode::Failure::Border) => return None,
@@ -220,8 +226,9 @@ fn examine(
                     max_points: 12,
                     min_gradient,
                 };
-                let quad = edges::fit_quad(image, &inner, &search, None, points)?;
-                decode::decode(image, &Homography::from_corners(&quad)?, codebook, &loose).ok()?;
+                let quad = edges::fit_quad(image, &inner, &search, None, scratch)?;
+                decode::decode(image, &Homography::from_corners(&quad.corners)?, codebook, &loose)
+                    .ok()?;
                 Some(quad)
             });
             found?
@@ -232,17 +239,19 @@ fn examine(
         Search { inward: 2.5, outward: 2.5, step: 0.5, spacing: 1.5, max_points: 32, min_gradient };
     let mut refined = quad;
     for _ in 0..3 {
-        let Some(next) = edges::fit_quad(image, &refined, &fine, config.lens.as_ref(), points)
+        let Some(next) =
+            edges::fit_quad(image, &refined.corners, &fine, config.lens.as_ref(), scratch)
         else {
             break;
         };
-        let moved = (0..4).map(|i| (next[i] - refined[i]).length()).fold(0f32, f32::max);
+        let moved =
+            (0..4).map(|i| (next.corners[i] - refined.corners[i]).length()).fold(0f32, f32::max);
         refined = next;
         if moved < 0.1 {
             break;
         }
     }
-    let h = Homography::from_corners(&refined)?;
+    let h = Homography::from_corners(&refined.corners)?;
     let decoded =
         decode::decode(image, &h, codebook, &params(config, config.max_hamming, true)).ok()?;
     let h = h.rotated(decoded.rotation);
@@ -256,8 +265,19 @@ fn examine(
             hamming: decoded.hamming,
             decision_margin: decoded.decision_margin,
             corners,
+            covariance: reordered_covariance(&refined.covariance()?, decoded.rotation),
         },
-        quad: refined,
+        quad: refined.corners,
+    })
+}
+
+/// The quad's corner covariance in the order of the tag's corners after the decoded rotation.
+fn reordered_covariance(covariance: &CornerCovariance, rotation: u8) -> CornerCovariance {
+    // The tag's corner `j` is the quad's corner `3 + rotation - j`, since each quarter turn
+    // advances the quad's corners by one.
+    let source = |j: usize| (3 + usize::from(rotation) - j) % 4;
+    CornerCovariance::from_fn(|r, c| {
+        covariance[(2 * source(r / 2) + r % 2, 2 * source(c / 2) + c % 2)]
     })
 }
 
@@ -295,7 +315,13 @@ mod tests {
 
     fn found_tag(id: u32, hamming: u32, margin: f32, x0: f32, x1: f32) -> Found {
         Found {
-            tag: Tag { id, hamming, decision_margin: margin, corners: [[0.0; 2]; 4] },
+            tag: Tag {
+                id,
+                hamming,
+                decision_margin: margin,
+                corners: [[0.0; 2]; 4],
+                covariance: CornerCovariance::identity(),
+            },
             quad: [Vec2::new(x0, x0), Vec2::new(x1, x0), Vec2::new(x1, x1), Vec2::new(x0, x1)],
         }
     }

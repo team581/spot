@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.team581.spot.SpotEstimate.Candidate;
+import edu.wpi.first.math.VecBuilder;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.util.struct.DynamicStruct;
@@ -81,8 +82,14 @@ class SchemaContractTest {
 
   @Test
   void estimateFieldsMatchSchema() {
-    var primary = new Candidate(new Pose3d(1, 2, 0.1, new Rotation3d(0, 0, 0.5)), 0.25);
-    var alternate = new Candidate(new Pose3d(4, 5, 0.2, new Rotation3d(0, 0, -0.5)), 0.75);
+    var primary =
+        new Candidate(
+            new Pose3d(1, 2, 0.1, new Rotation3d(0, 0, 0.5)),
+            0.25,
+            VecBuilder.fill(0.1, 0.2, 0.03));
+    var alternate =
+        new Candidate(
+            new Pose3d(4, 5, 0.2, new Rotation3d(0, 0, -0.5)), 0.75, VecBuilder.fill(1, 2, 0.3));
     var estimate =
         new SpotEstimate(primary, Optional.of(alternate), new int[] {0, 7, 63}, 2.5, 0.01);
     var buffer = TestStructs.pack(SpotEstimate.struct, estimate);
@@ -97,6 +104,10 @@ class SchemaContractTest {
     assertEquals(1L | 1L << 7 | 1L << 63, dynamic.getIntField(dynamic.findField("tag_ids")));
     assertEquals(2.5, dynamic.getDoubleField(dynamic.findField("average_tag_distance")));
     assertEquals(0.01, dynamic.getDoubleField(dynamic.findField("tag_area")));
+    var primaryStdDevs = dynamic.getStructField(dynamic.findField("primary_std_devs"));
+    assertEquals(0.2, primaryStdDevs.getDoubleField(primaryStdDevs.findField("data"), 1));
+    var alternateStdDevs = dynamic.getStructField(dynamic.findField("alternate_std_devs"));
+    assertEquals(0.3, alternateStdDevs.getDoubleField(alternateStdDevs.findField("data"), 2));
 
     var unpacked = SpotEstimate.struct.unpack(buffer.rewind());
     assertEquals(primary, unpacked.primary());

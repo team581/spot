@@ -11,6 +11,8 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ("Quaternion", "double w;double x;double y;double z"),
     ("Rotation3d", "Quaternion q"),
     ("Pose3d", "Translation3d translation;Rotation3d rotation"),
+    // WPILib's `Matrix<N3, N1>`.
+    ("Matrix__3_1", "double data[3]"),
     (
         "SpotStatus",
         "char version[16];enum {ready=0, waiting_for_time_sync=1, waiting_for_config=2, \
@@ -25,7 +27,8 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     (
         "SpotEstimate",
         "Pose3d primary;double primary_error;bool has_alternate;Pose3d alternate;\
-         double alternate_error;int64 tag_ids;double average_tag_distance;double tag_area",
+         double alternate_error;int64 tag_ids;double average_tag_distance;double tag_area;\
+         Matrix__3_1 primary_std_devs;Matrix__3_1 alternate_std_devs",
     ),
 ];
 
@@ -51,6 +54,12 @@ pub fn spot_estimate(estimate: &Estimate) -> Vec<u8> {
         .i64(estimate.tag_ids)
         .f64(estimate.average_tag_distance)
         .f64(estimate.tag_area);
+    for value in estimate.primary.std_devs.iter() {
+        w.f64(*value);
+    }
+    for value in alternate.map(|a| a.std_devs).unwrap_or_default().iter() {
+        w.f64(*value);
+    }
     w.0
 }
 
@@ -155,6 +164,17 @@ mod tests {
                     continue;
                 }
             };
+            if kind == "double" && count > 1 {
+                for i in 0..count {
+                    let raw = &bytes[offset..offset + size];
+                    offset += size;
+                    fields.insert(
+                        format!("{path}[{i}]"),
+                        json!(f64::from_le_bytes(raw.try_into().expect("double field is 8 bytes"))),
+                    );
+                }
+                continue;
+            }
             let raw = &bytes[offset..offset + size];
             offset += size;
             let value = match kind {
@@ -253,8 +273,16 @@ mod tests {
             )
         };
         let mut estimate = Estimate {
-            primary: Candidate { pose: pose(1.0, 0.0), error: 0.4 },
-            alternate: Some(Candidate { pose: pose(5.0, std::f64::consts::PI), error: 0.9 }),
+            primary: Candidate {
+                pose: pose(1.0, 0.0),
+                error: 0.4,
+                std_devs: Vector3::new(0.05, 0.06, 0.01),
+            },
+            alternate: Some(Candidate {
+                pose: pose(5.0, std::f64::consts::PI),
+                error: 0.9,
+                std_devs: Vector3::new(0.5, 0.6, 0.1),
+            }),
             tag_ids: 1 << 7 | 1 << 12,
             average_tag_distance: 3.5,
             tag_area: 0.02,
@@ -270,10 +298,15 @@ mod tests {
         assert_eq!(fields["tag_ids"], 1 << 7 | 1 << 12);
         assert_eq!(fields["average_tag_distance"], 3.5);
         assert_eq!(fields["tag_area"], 0.02);
+        assert_eq!(fields["primary_std_devs.data[0]"], 0.05);
+        assert_eq!(fields["primary_std_devs.data[1]"], 0.06);
+        assert_eq!(fields["primary_std_devs.data[2]"], 0.01);
+        assert_eq!(fields["alternate_std_devs.data[2]"], 0.1);
 
         estimate.alternate = None;
         let fields = decode("SpotEstimate", &spot_estimate(&estimate));
         assert_eq!(fields["has_alternate"], false);
         assert_eq!(fields["alternate_error"], 0.0);
+        assert_eq!(fields["alternate_std_devs.data[0]"], 0.0);
     }
 }

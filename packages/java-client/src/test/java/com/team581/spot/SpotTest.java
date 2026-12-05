@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.team581.spot.SpotEstimate.Candidate;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
 import edu.wpi.first.apriltag.AprilTagFields;
+import edu.wpi.first.math.VecBuilder;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.networktables.NetworkTableInstance;
@@ -75,8 +76,9 @@ class SpotTest {
             received.countDown();
           });
       var topic = "/Spot/outputs/cameras/front/estimate";
-      var first = new Candidate(new Pose3d(1, 2, 0, Rotation3d.kZero), 0.5);
-      var second = new Candidate(new Pose3d(1.1, 2, 0, Rotation3d.kZero), 0.6);
+      var stdDevs = VecBuilder.fill(0.1, 0.1, 0.05);
+      var first = new Candidate(new Pose3d(1, 2, 0, Rotation3d.kZero), 0.5, stdDevs);
+      var second = new Candidate(new Pose3d(1.1, 2, 0, Rotation3d.kZero), 0.6, stdDevs);
       publishFromSpot(
           topic,
           SpotEstimate.struct,

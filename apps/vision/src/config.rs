@@ -128,7 +128,8 @@ pub struct Calibration {
     pub cy: f64,
     /// `[k1, k2, p1, p2, k3]`
     pub distortion: [f64; 5],
-    /// RMS reprojection error of the calibration in pixels.
+    /// RMS reprojection error of the calibration in pixels. Estimate standard deviations include
+    /// it as corner noise, assuming 1 pixel when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0.0))]
     pub rms: Option<f64>,

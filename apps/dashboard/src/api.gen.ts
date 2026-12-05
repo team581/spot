@@ -317,7 +317,8 @@ export interface components {
 			fy: number;
 			/**
 			 * Format: double
-			 * @description RMS reprojection error of the calibration in pixels.
+			 * @description RMS reprojection error of the calibration in pixels. Estimate standard deviations include
+			 *     it as corner noise, assuming 1 pixel when absent.
 			 */
 			rms?: number | null;
 		};
