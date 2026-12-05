@@ -197,15 +197,14 @@ struct spot_dense {
   int regions;
   size_t mask_words;
   cudaStream_t stream;
-  uint32_t *masks;       // device, all levels
-  uint32_t *host_masks;  // pinned
-  uint8_t *upload;       // device, packed
+  uint32_t *masks;       // device alias of host_masks
+  uint32_t *host_masks;  // pinned, mapped
+  uint8_t *upload;       // device, packed; allocated on first unmapped image
   void *device;          // device allocation for level data and tiles
 };
 
 static void release(spot_dense *self) {
   cudaFree(self->device);
-  cudaFree(self->masks);
   cudaFree(self->upload);
   cudaFreeHost(self->host_masks);
   if (self->stream != nullptr) cudaStreamDestroy(self->stream);
@@ -248,10 +247,10 @@ extern "C" spot_dense *spot_dense_new(int32_t width, int32_t height, int32_t ste
   p.region_start[count] = self->regions;
   cudaError_t status = cudaStreamCreateWithFlags(&self->stream, cudaStreamNonBlocking);
   if (status == cudaSuccess) status = cudaMalloc(&self->device, bytes);
-  if (status == cudaSuccess) status = cudaMalloc(&self->masks, self->mask_words * 4);
-  if (status == cudaSuccess) status = cudaMallocHost(&self->host_masks, self->mask_words * 4);
   if (status == cudaSuccess)
-    status = cudaMalloc(&self->upload, static_cast<size_t>(width) * height);
+    status = cudaHostAlloc(&self->host_masks, self->mask_words * 4, cudaHostAllocMapped);
+  if (status == cudaSuccess)
+    status = cudaHostGetDevicePointer(reinterpret_cast<void **>(&self->masks), self->host_masks, 0);
   if (status != cudaSuccess) {
     std::snprintf(error, len, "%s", cudaGetErrorString(status));
     release(self);
@@ -274,26 +273,33 @@ extern "C" spot_dense *spot_dense_new(int32_t width, int32_t height, int32_t ste
   return self;
 }
 
-// Uploads a packed host image and returns each level's mask, valid until the next run.
+// Returns each level's mask, valid until the next run. Mapped images are read in place.
 extern "C" int32_t spot_dense_run(spot_dense *self, const uint8_t *image,
                                   const uint32_t **masks, char *error, int32_t len) {
   const Params &p = self->params;
   const dim3 patches((p.level[0].width + kPatch - 1) / kPatch,
                      (p.level[0].height + kPatch - 1) / kPatch);
   const size_t bytes = static_cast<size_t>(self->width) * self->height;
-  cudaError_t status = cudaMemcpyAsync(self->upload, image, bytes, cudaMemcpyHostToDevice,
-                                       self->stream);
+  const uint8_t *gray = nullptr;
+  cudaPointerAttributes attributes{};
+  cudaError_t status = cudaPointerGetAttributes(&attributes, image);
+  if (status == cudaSuccess && attributes.type == cudaMemoryTypeHost &&
+      attributes.devicePointer != nullptr) {
+    gray = static_cast<const uint8_t *>(attributes.devicePointer);
+  } else {
+    cudaGetLastError();  // Older runtimes error on unregistered pointers.
+    status = self->upload != nullptr ? cudaSuccess : cudaMalloc(&self->upload, bytes);
+    if (status == cudaSuccess)
+      status = cudaMemcpyAsync(self->upload, image, bytes, cudaMemcpyHostToDevice, self->stream);
+    gray = self->upload;
+  }
   if (status == cudaSuccess) {
-    sample_kernel<<<patches, dim3(32, 32), 0, self->stream>>>(self->upload, self->width, p);
+    sample_kernel<<<patches, dim3(32, 32), 0, self->stream>>>(gray, self->width, p);
     status = cudaGetLastError();
   }
   if (status == cudaSuccess) {
     mask_kernel<<<self->regions, 256, 0, self->stream>>>(p);
     status = cudaGetLastError();
-  }
-  if (status == cudaSuccess) {
-    status = cudaMemcpyAsync(self->host_masks, self->masks, self->mask_words * 4,
-                             cudaMemcpyDeviceToHost, self->stream);
     const cudaError_t sync = cudaStreamSynchronize(self->stream);
     if (status == cudaSuccess) status = sync;
   }
@@ -306,3 +312,16 @@ extern "C" int32_t spot_dense_run(spot_dense *self, const uint8_t *image,
 }
 
 extern "C" void spot_dense_free(spot_dense *self) { release(self); }
+
+// Mapped pinned memory to decode frames into.
+extern "C" uint8_t *spot_frame_new(size_t bytes, char *error, int32_t len) {
+  void *frame = nullptr;
+  const cudaError_t status = cudaHostAlloc(&frame, bytes, cudaHostAllocMapped);
+  if (status != cudaSuccess) {
+    std::snprintf(error, len, "%s", cudaGetErrorString(status));
+    return nullptr;
+  }
+  return static_cast<uint8_t *>(frame);
+}
+
+extern "C" void spot_frame_free(uint8_t *frame) { cudaFreeHost(frame); }
