@@ -52,7 +52,7 @@ impl Source for Replay {
     fn next(&mut self) -> anyhow::Result<Frame> {
         std::thread::sleep(self.next.saturating_duration_since(Instant::now()));
         self.next += Duration::from_secs(1) / FPS;
-        Ok(Frame { jpeg: self.jpeg.clone(), monotonic_us: monotonic_us() })
+        Ok(Frame { jpeg: self.jpeg.clone(), monotonic_us: monotonic_us(), usb_load: None })
     }
 
     fn apply(&mut self, _: &Controls) -> anyhow::Result<()> {

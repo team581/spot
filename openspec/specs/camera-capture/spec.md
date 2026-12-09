@@ -52,6 +52,25 @@ A camera that disconnects or fails to open SHALL be reconnected automatically, w
 - **WHEN** a streaming camera is unplugged and later plugged back in
 - **THEN** it reports `disconnected` while unplugged and returns to `streaming` on its own
 
+### Requirement: USB bandwidth warnings
+
+Spot SHALL warn when a USB camera's frames come close to the most its USB stream can carry per frame at its mode, and SHALL say when a camera stops because it sends only corrupt frames.
+
+#### Scenario: Frames near the limit
+
+- **WHEN** a streaming camera's frames need 90% or more of what its USB stream carries per frame
+- **THEN** its error says what share they need and suggests lower gain or exposure or a smaller mode, until 10 s pass without such a frame
+
+#### Scenario: Only corrupt frames
+
+- **WHEN** a camera sends only frames the kernel flags as corrupt for 1 s
+- **THEN** it reports `disconnected` with an error saying so, that oversized frames are the usual cause, and how to shrink them, and is reopened
+
+#### Scenario: No frames
+
+- **WHEN** a camera sends nothing for 1 s
+- **THEN** it reports `disconnected` with an error saying no frames arrived, and is reopened
+
 ### Requirement: Capture-time timestamps
 
 Each frame SHALL be timestamped with its capture time in NT server time. There SHALL be no per-camera latency setting.

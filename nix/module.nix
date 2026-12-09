@@ -44,6 +44,8 @@ in
     };
   };
   config = lib.mkIf cfg.enable {
+    # Return corrupt UVC frames flagged instead of dropping them, so Spot can say why a camera stopped.
+    boot.extraModprobeConfig = "options uvcvideo nodrop=1";
     users.groups.spot-vision = { };
     users.users.spot-vision = {
       isSystemUser = true;

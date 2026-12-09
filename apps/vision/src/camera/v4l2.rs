@@ -1,12 +1,14 @@
 //! UVC cameras through V4L2.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use v4l::FourCC;
-use v4l::buffer::Type;
+use v4l::buffer::{Flags, Type};
 use v4l::control::{Control, Value};
 use v4l::frameinterval::FrameIntervalEnum;
 use v4l::framesize::FrameSizeEnum;
@@ -19,6 +21,8 @@ use super::{ControlRange, Device, Frame, Source};
 use crate::config::{AutoExposure, Controls, Mode};
 
 const MJPG: FourCC = FourCC { repr: *b"MJPG" };
+/// How long to wait for a frame before reopening the camera.
+const TIMEOUT: Duration = Duration::from_secs(1);
 const AUTO_EXPOSURE: u32 = 0x009a_0901;
 const EXPOSURE_TIME_ABSOLUTE: u32 = 0x009a_0902;
 const GAIN: u32 = 0x0098_0913;
@@ -117,10 +121,60 @@ fn probe(path: &str) -> anyhow::Result<(Vec<Mode>, Vec<ControlRange>)> {
     Ok((modes, controls))
 }
 
+/// JPEG bytes per frame a high-speed UVC camera's stream carries at `fps`, from the endpoint of the
+/// alternate setting the stream uses.
+fn usb_budget(usb: &Path, fps: u32) -> Option<usize> {
+    if read(&usb.join("speed"))? != "480" {
+        return None;
+    }
+    let (interface, alt) = std::fs::read_dir(usb).ok()?.flatten().find_map(|entry| {
+        let dir = entry.path();
+        // Class 0e, subclass 02 is UVC video streaming.
+        if read(&dir.join("bInterfaceClass"))? != "0e"
+            || read(&dir.join("bInterfaceSubClass"))? != "02"
+        {
+            return None;
+        }
+        let interface = u8::from_str_radix(&read(&dir.join("bInterfaceNumber"))?, 16).ok()?;
+        Some((interface, read(&dir.join("bAlternateSetting"))?.parse().ok()?))
+    })?;
+    let descriptors = std::fs::read(usb.join("descriptors")).ok()?;
+    let (bytes, interval) = endpoint(&descriptors, interface, alt)?;
+    // High speed has 8000 microframes a second. Each packet starts with a UVC header of up to 12 bytes.
+    let packets = 8000 >> (interval.clamp(1, 16) - 1);
+    Some(bytes.saturating_sub(12) * packets / fps as usize).filter(|&budget| budget > 0)
+}
+
+/// Bytes per service interval and `bInterval` of the first endpoint of an interface's alternate
+/// setting, from raw USB descriptors.
+fn endpoint(descriptors: &[u8], interface: u8, alt: u8) -> Option<(usize, u8)> {
+    let mut current = None;
+    let mut rest = descriptors;
+    while let &[len @ (2..), kind, ..] = rest {
+        let (descriptor, next) = rest.split_at_checked(len as usize)?;
+        match (kind, descriptor) {
+            (4, &[_, _, number, setting, ..]) => current = Some((number, setting)),
+            (5, &[_, _, _, _, low, high, interval, ..]) if current == Some((interface, alt)) => {
+                let size = u16::from_le_bytes([low, high]) as usize;
+                // Bits 11-12 count extra transactions per microframe.
+                return Some(((size & 0x7ff) * (1 + (size >> 11 & 3)), interval));
+            }
+            _ => {}
+        }
+        rest = next;
+    }
+    None
+}
+
 struct V4l2 {
     device: v4l::Device,
     stream: Stream<'static>,
     defaults: HashMap<u32, i64>,
+    /// The camera's USB device in sysfs.
+    usb: Option<PathBuf>,
+    fps: u32,
+    /// Starting the stream picks its USB bandwidth, so this is known after the first frame.
+    budget: OnceCell<Option<usize>>,
 }
 
 pub fn open(device: &Device, mode: Mode, controls: &Controls) -> anyhow::Result<Box<dyn Source>> {
@@ -143,8 +197,10 @@ pub fn open(device: &Device, mode: Mode, controls: &Controls) -> anyhow::Result<
         .filter_map(|c| Some((CONTROLS.iter().find(|(n, _)| *n == c.name)?.1, c.default)))
         .collect();
     let mut stream = Stream::with_buffers(&handle, Type::VideoCapture, 4)?;
-    stream.set_timeout(Duration::from_secs(1));
-    let mut source = V4l2 { device: handle, stream, defaults };
+    stream.set_timeout(TIMEOUT);
+    let usb = device.port.as_ref().map(|port| Path::new("/sys/bus/usb/devices").join(port));
+    let mut source =
+        V4l2 { device: handle, stream, defaults, usb, fps: mode.fps, budget: OnceCell::new() };
     source.apply(controls)?;
     Ok(Box::new(source))
 }
@@ -158,7 +214,24 @@ impl V4l2 {
 
 impl Source for V4l2 {
     fn next(&mut self) -> anyhow::Result<Frame> {
-        let (buffer, meta) = self.stream.next()?;
+        let start = Instant::now();
+        let (buffer, meta) = loop {
+            let (buffer, meta) = match self.stream.next() {
+                Err(error) if error.kind() == ErrorKind::TimedOut => {
+                    anyhow::bail!("No frames for {} s", TIMEOUT.as_secs())
+                }
+                result => result?,
+            };
+            // uvcvideo returns corrupt frames, flagged, with `nodrop=1`.
+            if !meta.flags.contains(Flags::ERROR) {
+                break (buffer, meta);
+            }
+            anyhow::ensure!(
+                start.elapsed() < TIMEOUT,
+                "Only corrupt frames for {} s, usually because they outgrew the camera's USB bandwidth. Lower gain or exposure, or use a smaller mode",
+                TIMEOUT.as_secs()
+            );
+        };
         let len = meta.bytesused as usize;
         anyhow::ensure!(
             len > 0 && len <= buffer.len(),
@@ -166,7 +239,9 @@ impl Source for V4l2 {
             buffer.len()
         );
         let monotonic_us = meta.timestamp.sec * 1_000_000 + meta.timestamp.usec;
-        Ok(Frame { jpeg: buffer[..len].to_vec(), monotonic_us })
+        let jpeg = buffer[..len].to_vec();
+        let budget = *self.budget.get_or_init(|| usb_budget(self.usb.as_deref()?, self.fps));
+        Ok(Frame { jpeg, monotonic_us, usb_load: budget.map(|budget| len as f64 / budget as f64) })
     }
 
     fn apply(&mut self, controls: &Controls) -> anyhow::Result<()> {
@@ -182,5 +257,36 @@ impl Source for V4l2 {
                 .context("exposure_time_absolute")?;
         }
         self.set(GAIN, controls.gain.map(i64::from)).context("gain")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_endpoint_sizes_from_a_swyft_cameras_descriptors() {
+        #[rustfmt::skip]
+        let descriptors = [
+            // Device, then the control interface and its interrupt endpoint.
+            &[0x12, 0x01, 0x00, 0x02, 0xef, 0x02, 0x01, 0x40, 0xda, 0x0b, 0x35, 0x30, 0x01, 0x00, 0x03, 0x01, 0x02, 0x01][..],
+            &[0x09, 0x04, 0x00, 0x00, 0x01, 0x0e, 0x01, 0x00, 0x05],
+            &[0x07, 0x05, 0x83, 0x03, 0x10, 0x00, 0x06],
+            // A class-specific descriptor, then the streaming interface's alternate settings 3, 4, and 7.
+            &[0x06, 0x24, 0x0d, 0x01, 0x01, 0x04],
+            &[0x09, 0x04, 0x01, 0x03, 0x01, 0x0e, 0x02, 0x00, 0x00],
+            &[0x07, 0x05, 0x81, 0x05, 0x00, 0x04, 0x01],
+            &[0x09, 0x04, 0x01, 0x04, 0x01, 0x0e, 0x02, 0x00, 0x00],
+            &[0x07, 0x05, 0x81, 0x05, 0x00, 0x0b, 0x01],
+            &[0x09, 0x04, 0x01, 0x07, 0x01, 0x0e, 0x02, 0x00, 0x00],
+            &[0x07, 0x05, 0x81, 0x05, 0x00, 0x14, 0x01],
+        ]
+        .concat();
+        // 0x0400 is one 1024-byte transaction; 0x0b00 is two of 768; 0x1400 is three of 1024.
+        assert_eq!(endpoint(&descriptors, 1, 3), Some((1024, 1)));
+        assert_eq!(endpoint(&descriptors, 1, 4), Some((1536, 1)));
+        assert_eq!(endpoint(&descriptors, 1, 7), Some((3072, 1)));
+        assert_eq!(endpoint(&descriptors, 0, 0), Some((16, 6)));
+        assert_eq!(endpoint(&descriptors, 1, 5), None);
     }
 }
