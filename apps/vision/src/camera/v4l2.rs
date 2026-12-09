@@ -78,7 +78,8 @@ pub fn devices(cache: &mut Cache) -> Vec<Device> {
         });
     }
     cache.retain(|key, _| seen.contains(key));
-    devices.sort_by(|a, b| a.path.cmp(&b.path));
+    // Every path is `/dev/videoN`, so shorter paths have smaller numbers: `/dev/video2` sorts before `/dev/video10`.
+    devices.sort_by(|a, b| a.path.len().cmp(&b.path.len()).then_with(|| a.path.cmp(&b.path)));
     devices
 }
 
