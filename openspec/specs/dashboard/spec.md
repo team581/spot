@@ -48,6 +48,16 @@ For supported exposure and gain controls, the dashboard SHALL offer both a slide
 - **WHEN** a user assigns a newly plugged-in device to a name and adjusts its exposure
 - **THEN** both changes are saved as overrides
 
+#### Scenario: Fixing swapped cameras
+
+- **WHEN** devices are assigned to `left` and `right` backwards, and a user assigns the `left` device to `right`
+- **THEN** the two names trade devices in one save, and each keeps its other settings
+
+#### Scenario: Assigning a device to a new name
+
+- **WHEN** a user assigns an assigned device to a name the config doesn't have
+- **THEN** its camera is renamed, keeping its settings
+
 #### Scenario: Entering an exact camera setting
 
 - **WHEN** a user changes an exposure or gain value by typing and presses Enter or leaves the field

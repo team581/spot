@@ -51,17 +51,29 @@ function Assign({
 					: 'Enter a camera name to assign.'
 			: 'Set a device serial before assigning it.';
 	const assign = (camera: string) => {
-		const changes: [string[], Json][] = [[['cameras', camera, 'serial'], d.serial!]];
-		// The port only tells apart cameras that share a serial.
-		if (shared) {
-			changes.push([['cameras', camera, 'port'], d.port!]);
-		} else if (cameras[camera]?.port != null) {
-			changes.push([['cameras', camera, 'port'], null]);
-		}
-		// New cameras default to a mode this device may not support.
-		if (!cameras[camera] && !d.modes.includes(defaultMode) && d.modes[0]) {
+		const changes: [string[], Json][] = [];
+		const select = (key: string, current: CameraConfig | undefined, serial: string, port: string | null) => {
+			changes.push([['cameras', key, 'serial'], serial]);
+			if (port != null || current?.port != null) {
+				changes.push([['cameras', key, 'port'], port]);
+			}
+		};
+		const target = cameras[camera];
+		// The device's current camera must let go of it, or two names would claim one device.
+		const old = d.camera === camera ? undefined : d.camera;
+		const previous = old ? cameras[old] : undefined;
+		if (old && previous && target) {
+			// Swap, so fixing two cameras assigned to each other's names takes one assignment.
+			select(old, previous, target.serial, target.port ?? null);
+		} else if (old && previous) {
+			// Rename, keeping the camera's settings.
+			changes.push([['cameras', camera], previous], [['cameras', old], null]);
+		} else if (!target && !d.modes.includes(defaultMode) && d.modes[0]) {
+			// New cameras default to a mode this device may not support.
 			changes.push([['cameras', camera, 'mode'], d.modes[0]]);
 		}
+		// The port only tells apart cameras that share a serial.
+		select(camera, target ?? previous, d.serial!, shared ? d.port! : null);
 		edit.set(changes);
 	};
 	return (
