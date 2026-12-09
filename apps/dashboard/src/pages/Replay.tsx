@@ -12,6 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useParams } from '@tanstack/react-router';
 import { Download, Pause, Play } from 'lucide-react';
+import { calibrationsOf } from '../api';
 import { detectionsAt, useReplay, useReplayImages, valueAt } from '../replay';
 import type { Replay } from '../replay';
 import { ErrorText, Page, Panel } from '../components/common';
@@ -121,12 +122,16 @@ function Player({ replay }: { replay: Replay }) {
 			<Panel title="Field" variant="card">
 				<Field3D
 					field={replay.fields.values.length > 0 ? valueAt(replay.fields, time) : null}
-					cameras={replay.cameras.map((name) => ({
-						config: config?.cameras?.[name] ?? { serial: '' },
-						detections: detectionsAt(replay, name, time),
-						image: images.get(name)?.bitmap,
-						name,
-					}))}
+					cameras={replay.cameras.map((name) => {
+						const camera = config?.cameras?.[name] ?? { serial: '' };
+						return {
+							calibrations: calibrationsOf(config, camera),
+							config: camera,
+							detections: detectionsAt(replay, name, time),
+							image: images.get(name)?.bitmap,
+							name,
+						};
+					})}
 				/>
 			</Panel>
 			<Grid gap={6} columns={{ minWidth: 320, max: 2 }}>

@@ -332,6 +332,7 @@ impl App {
                 snapshots.push(CameraSnapshot {
                     name,
                     config,
+                    calibrated: effective.config.calibration(config).is_some(),
                     device: resolve(&inner.devices, config),
                     streaming: camera.streaming(),
                     error: camera.error(),

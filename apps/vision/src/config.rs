@@ -21,6 +21,34 @@ pub struct RobotConfig {
     #[serde(default)]
     #[schemars(extend("propertyNames" = { "pattern": "^[A-Za-z0-9_-]+$" }))]
     pub cameras: BTreeMap<String, CameraConfig>,
+    /// Physical cameras keyed by USB serial, so their calibrations follow them between names.
+    #[serde(default)]
+    pub devices: BTreeMap<String, DeviceConfig>,
+}
+
+/// Calibrations keyed by resolution, for example `1280x800`.
+type Calibrations = BTreeMap<String, Calibration>;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceConfig {
+    /// Calibrations keyed by resolution, for example `1280x800`.
+    #[serde(default)]
+    #[schemars(extend("propertyNames" = { "pattern": r"^[1-9]\d*x[1-9]\d*$" }))]
+    pub calibrations: Calibrations,
+    /// Calibrations of cameras that share this serial, keyed by USB port. Used by cameras
+    /// with a `port`.
+    #[serde(default)]
+    pub ports: BTreeMap<String, PortConfig>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PortConfig {
+    /// Calibrations keyed by resolution, for example `1280x800`.
+    #[serde(default)]
+    #[schemars(extend("propertyNames" = { "pattern": r"^[1-9]\d*x[1-9]\d*$" }))]
+    pub calibrations: Calibrations,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, ToSchema)]
@@ -45,20 +73,10 @@ pub struct CameraConfig {
     /// Robot-to-camera transform (WPILib coordinates: +X forward, +Y left, +Z up).
     #[serde(default)]
     pub mount: Mount,
-    /// Calibrations keyed by resolution, for example `1280x800`.
-    #[serde(default)]
-    #[schemars(extend("propertyNames" = { "pattern": r"^[1-9]\d*x[1-9]\d*$" }))]
-    pub calibrations: BTreeMap<String, Calibration>,
 }
 
 fn default_mode() -> Mode {
     Mode { width: 1280, height: 800, fps: 120 }
-}
-
-impl CameraConfig {
-    pub fn calibration(&self) -> Option<&Calibration> {
-        self.calibrations.get(&self.mode.resolution())
-    }
 }
 
 /// Camera controls. Unset controls are reset to the camera's default.
@@ -277,24 +295,43 @@ impl RobotConfig {
             if !mount.iter().all(|v| v.is_finite()) {
                 errors.push(format!("{at}.mount: pose values must be finite"));
             }
-            for (key, calibration) in &camera.calibrations {
-                let Some((width, height)) = parse_resolution(key).filter(|&(w, h)| w > 0 && h > 0)
-                else {
-                    errors.push(format!("{at}.calibrations.{key}: keys must be WIDTHxHEIGHT"));
-                    continue;
-                };
-                let valid =
-                    [calibration.fx, calibration.fy].iter().all(|f| f.is_finite() && *f > 0.0)
-                        && (0.0..width as f64).contains(&calibration.cx)
-                        && (0.0..height as f64).contains(&calibration.cy)
-                        && calibration.distortion.iter().all(|k| k.is_finite())
-                        && calibration.rms.is_none_or(|r| r.is_finite() && r >= 0.0);
-                if !valid {
-                    errors.push(format!("{at}.calibrations.{key}: intrinsics are out of range"));
-                }
+        }
+        for (serial, device) in &self.devices {
+            validate_calibrations(&mut errors, &format!("devices.{serial}"), &device.calibrations);
+            for (port, port_config) in &device.ports {
+                let at = format!("devices.{serial}.ports.{port}");
+                validate_calibrations(&mut errors, &at, &port_config.calibrations);
             }
         }
         if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+    }
+
+    /// The calibration for a camera's mode, from its device's entry: the one for its port when
+    /// it has a port, since cameras that share a serial are told apart by port.
+    pub fn calibration(&self, camera: &CameraConfig) -> Option<&Calibration> {
+        let device = self.devices.get(&camera.serial)?;
+        let calibrations = match &camera.port {
+            Some(port) => &device.ports.get(port)?.calibrations,
+            None => &device.calibrations,
+        };
+        calibrations.get(&camera.mode.resolution())
+    }
+}
+
+fn validate_calibrations(errors: &mut Vec<String>, at: &str, calibrations: &Calibrations) {
+    for (key, calibration) in calibrations {
+        let Some((width, height)) = parse_resolution(key).filter(|&(w, h)| w > 0 && h > 0) else {
+            errors.push(format!("{at}.calibrations.{key}: keys must be WIDTHxHEIGHT"));
+            continue;
+        };
+        let valid = [calibration.fx, calibration.fy].iter().all(|f| f.is_finite() && *f > 0.0)
+            && (0.0..width as f64).contains(&calibration.cx)
+            && (0.0..height as f64).contains(&calibration.cy)
+            && calibration.distortion.iter().all(|k| k.is_finite())
+            && calibration.rms.is_none_or(|r| r.is_finite() && r >= 0.0);
+        if !valid {
+            errors.push(format!("{at}.calibrations.{key}: intrinsics are out of range"));
+        }
     }
 }
 
@@ -418,7 +455,7 @@ mod tests {
             [cameras.front]
             serial = "A1"
             mount = { x = 0.3, z = 1, pitch = -15 }
-            [cameras.front.calibrations.1280x800]
+            [devices.A1.calibrations.1280x800]
             fx = 900
             fy = 900
             cx = 640
@@ -430,7 +467,42 @@ mod tests {
         let camera = &config.cameras["front"];
         assert_eq!(camera.mode.to_string(), "1280x800@120");
         assert_eq!(camera.mount.z, 1.0);
-        assert!(camera.calibration().is_some());
+        assert_eq!(config.calibration(camera).map(|c| c.fx), Some(900.0));
+    }
+
+    #[test]
+    fn cameras_with_a_port_use_that_port_calibration() {
+        let config = RobotConfig::parse(
+            r#"
+            [cameras.left]
+            serial = "S"
+            port = "1-2.1"
+            [cameras.right]
+            serial = "S"
+            port = "1-2.2"
+            [cameras.back]
+            serial = "S"
+            port = "1-2.3"
+            [devices.S.calibrations.1280x800]
+            fx = 900
+            fy = 900
+            cx = 640
+            cy = 400
+            distortion = [0, 0, 0, 0, 0]
+            [devices.S.ports."1-2.2".calibrations.1280x800]
+            fx = 700
+            fy = 700
+            cx = 640
+            cy = 400
+            distortion = [0, 0, 0, 0, 0]
+            "#,
+        )
+        .unwrap();
+        let fx = |name: &str| config.calibration(&config.cameras[name]).map(|c| c.fx);
+        assert_eq!(fx("right"), Some(700.0));
+        // The serial's own calibration could belong to any of the cameras that share it.
+        assert_eq!(fx("left"), None);
+        assert_eq!(fx("back"), None);
     }
 
     #[test]
@@ -461,14 +533,14 @@ mod tests {
             serial = "A1"
             port = ""
             mount = { x = nan, yaw = inf }
-            [cameras.front.calibrations.1280x800]
+            [devices.A1.calibrations.1280x800]
             fx = inf
             fy = 900
             cx = 640
             cy = 400
             distortion = [0, 0, 0, 0, 0]
             rms = -0.5
-            [cameras.front.calibrations.0x800]
+            [devices.A1.ports."1-2".calibrations.0x800]
             fx = 900
             fy = 900
             cx = 640
@@ -480,11 +552,11 @@ mod tests {
         assert!(error.contains("cameras.front: port must not be empty"), "{error}");
         assert!(error.contains("cameras.front.mount: pose values must be finite"), "{error}");
         assert!(
-            error.contains("cameras.front.calibrations.1280x800: intrinsics are out of range"),
+            error.contains("devices.A1.calibrations.1280x800: intrinsics are out of range"),
             "{error}"
         );
         assert!(
-            error.contains("cameras.front.calibrations.0x800: keys must be WIDTHxHEIGHT"),
+            error.contains("devices.A1.ports.1-2.calibrations.0x800: keys must be WIDTHxHEIGHT"),
             "{error}"
         );
     }

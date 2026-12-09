@@ -291,6 +291,26 @@ export interface components {
 		AddressMode: 'automatic' | 'static';
 		/** @enum {string} */
 		AutoExposure: 'manual' | 'aperture_priority';
+		BTreeMap: Record<
+			string,
+			{
+				/** Format: double */
+				cx: number;
+				/** Format: double */
+				cy: number;
+				/** @description `[k1, k2, p1, p2, k3]` */
+				distortion: number[];
+				/** Format: double */
+				fx: number;
+				/** Format: double */
+				fy: number;
+				/**
+				 * Format: double
+				 * @description RMS reprojection error of the calibration in pixels.
+				 */
+				rms?: number | null;
+			}
+		>;
 		/** @description A ChArUco board. Square and marker sizes are in meters. */
 		Board: {
 			dictionary: components['schemas']['Dictionary'];
@@ -350,8 +370,6 @@ export interface components {
 			width?: number | null;
 		};
 		CameraConfig: {
-			/** @description Calibrations keyed by resolution, for example `1280x800`. */
-			calibrations?: Record<string, components['schemas']['Calibration']>;
 			controls?: components['schemas']['Controls'];
 			/** @description Capture mode as `WIDTHxHEIGHT@FPS`. */
 			mode?: components['schemas']['Mode'];
@@ -459,6 +477,15 @@ export interface components {
 			/** @description Whether Spot can rewrite the serial. Only SWYFT cameras support this. */
 			serial_writable: boolean;
 		};
+		DeviceConfig: {
+			/** @description Calibrations keyed by resolution, for example `1280x800`. */
+			calibrations?: components['schemas']['BTreeMap'];
+			/**
+			 * @description Calibrations of cameras that share this serial, keyed by USB port. Used by cameras
+			 *     with a `port`.
+			 */
+			ports?: Record<string, components['schemas']['PortConfig']>;
+		};
 		DeviceStatus: components['schemas']['Device'] & {
 			/** @description The configured camera using this device. */
 			camera?: string | null;
@@ -551,6 +578,10 @@ export interface components {
 			 */
 			remaining_s: number;
 		};
+		PortConfig: {
+			/** @description Calibrations keyed by resolution, for example `1280x800`. */
+			calibrations?: components['schemas']['BTreeMap'];
+		};
 		PowerRail: {
 			name: string;
 			/** Format: double */
@@ -573,6 +604,8 @@ export interface components {
 		RobotConfig: {
 			/** @description Cameras keyed by name. Names appear in NetworkTables topics. */
 			cameras?: Record<string, components['schemas']['CameraConfig']>;
+			/** @description Physical cameras keyed by USB serial, so their calibrations follow them between names. */
+			devices?: Record<string, components['schemas']['DeviceConfig']>;
 			/** @description Tag IDs that are never used for pose estimation. */
 			ignored_tags?: number[];
 		};

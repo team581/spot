@@ -12,6 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { useRouter } from '@tanstack/react-router';
+import { calibrationsOf } from '../api';
 import type { DeviceStatus } from '../api';
 import { useConfig, useDevices, useStatus } from '../queries';
 import { useAllDetections, useAllImages } from '../live';
@@ -45,6 +46,7 @@ function Field() {
 			<Field3D
 				field={view.field_layout}
 				cameras={cameras.map(([name, camera]) => ({
+					calibrations: calibrationsOf(config, camera),
 					config: camera,
 					detections: detections.get(name),
 					image: images.get(name),

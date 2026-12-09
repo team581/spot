@@ -12,8 +12,9 @@ import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { z } from 'zod';
+import { calibrationsPath } from '../api';
 import type { Settings } from '../api';
-import { $api, queryClient, useEditOverrides, useSaveSettings, useSettings, useStatus } from '../queries';
+import { $api, queryClient, useConfig, useEditOverrides, useSaveSettings, useSettings, useStatus } from '../queries';
 import { useCharuco, useImage } from '../live';
 import { DataList, ErrorText, Page, Panel } from '../components/common';
 import { MediaFrame } from '../components/MediaFrame';
@@ -293,6 +294,7 @@ function SolutionPanel({
 	onApplied: () => void;
 }) {
 	const overrides = useEditOverrides();
+	const camera = useConfig().data?.config?.cameras?.[session.camera];
 	const resolution = `${session.width}x${session.height}`;
 	return (
 		<Panel title={solution.accepted ? 'Calibration ready' : 'Calibration error is too high'}>
@@ -311,9 +313,13 @@ function SolutionPanel({
 					<Button
 						label={`Apply to ${session.camera} at ${resolution}`}
 						variant="primary"
-						isDisabled={overrides.isPending}
+						isDisabled={overrides.isPending || !camera}
 						onClick={() => {
-							overrides.set([[['cameras', session.camera, 'calibrations', resolution], solution.calibration]], {
+							if (!camera) {
+								return;
+							}
+							// Calibrations belong to the lens, so they follow the device between camera names.
+							overrides.set([[[...calibrationsPath(camera), resolution], solution.calibration]], {
 								onSuccess: () => {
 									onApplied();
 								},

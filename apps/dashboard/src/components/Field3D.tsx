@@ -7,7 +7,7 @@ import { SpotViewer } from '@spot/camera-viewer';
 import type { CameraImage, FieldCamera as ViewerCamera, ViewerState } from '@spot/camera-viewer';
 import * as stylex from '@stylexjs/stylex';
 import type { StyleXStyles } from '@stylexjs/stylex';
-import type { CameraConfig, FieldView } from '../api';
+import type { Calibration, CameraConfig, FieldView } from '../api';
 import type { Candidate, Detections } from '../detections';
 import { fmt } from '../format';
 import { cameraColors, fieldView } from './Field3D.stylex';
@@ -20,6 +20,8 @@ const cameraColor = (names: string[], name: string) =>
 export interface FieldCamera {
 	name: string;
 	config: CameraConfig;
+	/** The camera's device's calibrations, keyed by resolution. */
+	calibrations: Record<string, Calibration>;
 	detections: Detections | undefined;
 	/** Drawn in front of the camera, undistorted and placed with its calibration at the image's size or Spot's assumed one. */
 	image: ImageBitmap | undefined;
@@ -39,13 +41,13 @@ function assumed(width: number, height: number) {
 	};
 }
 
-function cameraImage({ config, image }: FieldCamera): CameraImage | undefined {
+function cameraImage({ calibrations, image }: FieldCamera): CameraImage | undefined {
 	// Closed bitmaps have no size and can't be drawn.
 	if (!image?.width) {
 		return undefined;
 	}
 	const { cx, cy, fx, fy, distortion } =
-		config.calibrations?.[`${image.width}x${image.height}`] ?? assumed(image.width, image.height);
+		calibrations[`${image.width}x${image.height}`] ?? assumed(image.width, image.height);
 	return { bitmap: image, cx, cy, fx, fy, distortion };
 }
 

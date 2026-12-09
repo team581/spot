@@ -15,6 +15,14 @@
 				"pattern": "^[A-Za-z0-9_-]+$"
 			}
 		},
+		"devices": {
+			"description": "Physical cameras keyed by USB serial, so their calibrations follow them between names.",
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/DeviceConfig"
+			},
+			"default": {}
+		},
 		"ignored_tags": {
 			"description": "Tag IDs that are never used for pose estimation.",
 			"type": "array",
@@ -79,17 +87,6 @@
 		"CameraConfig": {
 			"type": "object",
 			"properties": {
-				"calibrations": {
-					"description": "Calibrations keyed by resolution, for example `1280x800`.",
-					"type": "object",
-					"additionalProperties": {
-						"$ref": "#/$defs/Calibration"
-					},
-					"default": {},
-					"propertyNames": {
-						"pattern": "^[1-9]\\d*x[1-9]\\d*$"
-					}
-				},
 				"controls": {
 					"$ref": "#/$defs/Controls",
 					"default": {}
@@ -156,6 +153,31 @@
 			},
 			"additionalProperties": false
 		},
+		"DeviceConfig": {
+			"type": "object",
+			"properties": {
+				"calibrations": {
+					"description": "Calibrations keyed by resolution, for example `1280x800`.",
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/Calibration"
+					},
+					"default": {},
+					"propertyNames": {
+						"pattern": "^[1-9]\\d*x[1-9]\\d*$"
+					}
+				},
+				"ports": {
+					"description": "Calibrations of cameras that share this serial, keyed by USB port. Used by cameras\nwith a `port`.",
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/PortConfig"
+					},
+					"default": {}
+				}
+			},
+			"additionalProperties": false
+		},
 		"Mode": {
 			"description": "Capture mode as WIDTHxHEIGHT@FPS",
 			"type": "string",
@@ -195,6 +217,23 @@
 					"type": "number",
 					"format": "double",
 					"default": 0.0
+				}
+			},
+			"additionalProperties": false
+		},
+		"PortConfig": {
+			"type": "object",
+			"properties": {
+				"calibrations": {
+					"description": "Calibrations keyed by resolution, for example `1280x800`.",
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/Calibration"
+					},
+					"default": {},
+					"propertyNames": {
+						"pattern": "^[1-9]\\d*x[1-9]\\d*$"
+					}
 				}
 			},
 			"additionalProperties": false

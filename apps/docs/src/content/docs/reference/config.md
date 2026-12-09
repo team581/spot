@@ -12,24 +12,24 @@ An invalid config is rejected, the last valid one keeps running, and the reason 
 
 ## Top level
 
-| Key            | Type         | Default | Description                                                    |
-| -------------- | ------------ | ------- | -------------------------------------------------------------- |
-| `ignored_tags` | array of int | `[]`    | Tag IDs never used for pose estimation.                        |
-| `cameras`      | table        | `{}`    | Cameras keyed by name. See [`[cameras.<name>]`](#camerasname). |
+| Key            | Type         | Default | Description                                                                   |
+| -------------- | ------------ | ------- | ----------------------------------------------------------------------------- |
+| `ignored_tags` | array of int | `[]`    | Tag IDs never used for pose estimation.                                       |
+| `cameras`      | table        | `{}`    | Cameras keyed by name. See [`[cameras.<name>]`](#camerasname).                |
+| `devices`      | table        | `{}`    | Physical cameras keyed by serial. See [`[devices.<serial>]`](#devicesserial). |
 
 ## `[cameras.<name>]`
 
 Names may use letters, digits, `-`, and `_`.
 
-| Key            | Type   | Default        | Description                                                                            |
-| -------------- | ------ | -------------- | -------------------------------------------------------------------------------------- |
-| `serial`       | string | required       | USB serial number.                                                                     |
-| `port`         | string |                | USB port path, such as `1-2.2`. Required when several cameras share a `serial`.        |
-| `required`     | bool   | `false`        | Spot isn't `ready` unless this camera is streaming and calibrated.                     |
-| `mode`         | string | `1280x800@120` | Capture mode, `WIDTHxHEIGHT@FPS`.                                                      |
-| `controls`     | table  |                | See [`controls`](#controls).                                                           |
-| `mount`        | table  | all `0`        | See [`mount`](#mount).                                                                 |
-| `calibrations` | table  | `{}`           | Calibrations keyed by resolution, `WIDTHxHEIGHT`. See [`calibrations`](#calibrations). |
+| Key        | Type   | Default        | Description                                                                     |
+| ---------- | ------ | -------------- | ------------------------------------------------------------------------------- |
+| `serial`   | string | required       | USB serial number.                                                              |
+| `port`     | string |                | USB port path, such as `1-2.2`. Required when several cameras share a `serial`. |
+| `required` | bool   | `false`        | Spot isn't `ready` unless this camera is streaming and calibrated.              |
+| `mode`     | string | `1280x800@120` | Capture mode, `WIDTHxHEIGHT@FPS`.                                               |
+| `controls` | table  |                | See [`controls`](#controls).                                                    |
+| `mount`    | table  | all `0`        | See [`mount`](#mount).                                                          |
 
 No two cameras may have the same `serial` and `port`.
 
@@ -59,6 +59,31 @@ The robot origin is its center at floor level.
 
 ```toml
 mount = { x = 0.3, y = -0.25, z = 0.2, roll = 0.0, pitch = 15.0, yaw = -30.0 }
+```
+
+## `[devices.<serial>]`
+
+Calibrations belong to a lens, not to the camera name it's assigned to, so they're keyed by the device's USB serial and follow it when it moves to another name.
+
+| Key            | Type  | Default | Description                                                                                                              |
+| -------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `calibrations` | table | `{}`    | Calibrations keyed by resolution, `WIDTHxHEIGHT`. See [`calibrations`](#calibrations). Used by cameras without a `port`. |
+| `ports`        | table | `{}`    | For cameras that share this serial: `ports.<port>.calibrations`, used by the camera with that `port`.                    |
+
+```toml
+[devices.FRONT.calibrations.1280x800]
+fx = 900.0
+fy = 900.0
+cx = 640.0
+cy = 400.0
+distortion = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+[devices.SHARED.ports."1-2.2".calibrations.1280x800]
+fx = 900.0
+fy = 900.0
+cx = 640.0
+cy = 400.0
+distortion = [0.0, 0.0, 0.0, 0.0, 0.0]
 ```
 
 ### `calibrations`
