@@ -25,6 +25,7 @@ use crate::clock::monotonic_us;
 use crate::config::{FieldLayout, RobotConfig};
 use crate::nt::Nt;
 use crate::pipeline::FrameResult;
+use crate::system::SystemStatus;
 
 mod window;
 
@@ -88,6 +89,7 @@ pub struct Recorder {
     in_flight: Arc<Mutex<HashSet<PathBuf>>>,
     dropped: AtomicU64,
     status: Arc<RawChannel>,
+    system: Arc<RawChannel>,
     config: Arc<RawChannel>,
     field: Arc<RawChannel>,
     log: Channel<Log>,
@@ -151,6 +153,7 @@ impl Recorder {
         let recorder = Arc::new(Recorder {
             nt: OnceLock::new(),
             status: json_channel(&context, "/spot/status", "spot.Status"),
+            system: json_channel(&context, "/spot/system", "spot.System"),
             config: json_channel(&context, "/spot/config", "spot.Config"),
             field: json_channel(&context, "/spot/field", "spot.Field"),
             log: context.channel_builder("/log").build(),
@@ -375,6 +378,12 @@ impl Recorder {
 
     pub fn status<T: Serialize>(&self, status: &T) {
         log_json(&self.status, &serde_json::to_vec(status).unwrap(), nanos(self.now()));
+    }
+
+    /// Logs temperatures, power rails, fan speed, and load.
+    pub fn system(&self, system: &SystemStatus) {
+        let message = serde_json::to_vec(system).expect("system status serializes to JSON");
+        log_json(&self.system, &message, nanos(self.now()));
     }
 
     pub fn log(&self, mut log: Log) {
