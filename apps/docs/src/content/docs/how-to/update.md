@@ -4,7 +4,7 @@ description: Deploy a new Spot build to an installed Jetson, and undo it.
 ---
 
 These commands run from a checkout of this repository on a laptop with Nix.
-They reach Spot at `10.5.81.11`; set `SPOT_HOST` to use another address.
+They reach Spot at `spot.local`; set `SPOT_HOST` to use another address, such as the maintenance address `10.5.81.11` if mDNS does not resolve.
 
 ```mermaid
 stateDiagram-v2

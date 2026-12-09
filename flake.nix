@@ -145,7 +145,7 @@
               trap 'rm -f "$key"' EXIT
               install -m 0600 ${./nix/maintenance_ed25519} "$key"
               export NIX_SSHOPTS="-i $key -o IdentitiesOnly=yes"
-              host="team581@''${SPOT_HOST:-10.5.81.11}"
+              host="team581@''${SPOT_HOST:-spot.local}"
               if [ "$#" -eq 0 ]; then set -- test; fi
               nixos-rebuild "$@" --flake "$PWD#spot" --target-host "$host" --sudo
             '';
