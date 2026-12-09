@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
-import { SideNav, SideNavHeading, SideNavItem } from '@astryxdesign/core/SideNav';
+import { SideNav, SideNavHeading, SideNavItem, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
@@ -39,6 +40,11 @@ const pages = [
 	// `/recordings/` serves the recording files themselves.
 	{ icon: HardDrive, label: 'Recordings', to: '/downloads' },
 ] as const;
+
+/** Hides footer text in the collapsed rail, which is too narrow for it. */
+function ExpandedOnly({ children }: { children: ReactNode }) {
+	return useSideNavCollapse().isCollapsed ? null : children;
+}
 
 function Root() {
 	const { data: status } = useStatus();
@@ -96,10 +102,12 @@ function Root() {
 					}
 					footer={
 						status && (status.version || status.revision || status.commit_time != null) ? (
-							<Text type="supporting">
-								Spot <BuildVersion version={status.version} revision={status.revision} />
-								{status.commit_time == null ? null : ` · ${commitDate(status.commit_time)}`}
-							</Text>
+							<ExpandedOnly>
+								<Text type="supporting">
+									Spot <BuildVersion version={status.version} revision={status.revision} />
+									{status.commit_time == null ? null : ` · ${commitDate(status.commit_time)}`}
+								</Text>
+							</ExpandedOnly>
 						) : null
 					}
 				>

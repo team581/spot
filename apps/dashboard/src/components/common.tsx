@@ -192,7 +192,13 @@ export function BuildVersion({ version, revision }: { version?: string | null; r
 			{dirty ? (
 				<>
 					{' '}
-					<Icon icon={TriangleAlert} color="warning" size="xsm" label="Built with uncommitted changes" />
+					<Icon
+						icon={TriangleAlert}
+						color="warning"
+						size="xsm"
+						label="Built with uncommitted changes"
+						xstyle={common.inlineIcon}
+					/>
 				</>
 			) : null}
 		</Link>

@@ -84,7 +84,7 @@ The Config page SHALL list overrides next to robot code's values, offer the merg
 ### Requirement: Network and system pages
 
 The dashboard SHALL let users change team number, DHCP or static addressing, and the NT server override, and SHALL show CPU, GPU, temperature, and per-camera FPS.
-Every page SHALL show the release version of stable release builds, or for other builds the Git commit Spot was built from, and that commit's date, and SHALL mark builds with uncommitted changes.
+Every page SHALL show the release version of stable release builds, or for other builds the Git commit Spot was built from, and that commit's date, and SHALL mark builds with uncommitted changes, except while the sidebar is collapsed.
 
 #### Scenario: Checking what's deployed
 

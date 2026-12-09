@@ -14,6 +14,8 @@ export const common = stylex.create({
 	panel: { minWidth: 0 },
 	// Text and Heading have no wrap setting that shrinks unbroken paths at their min-content size.
 	wrap: { overflowWrap: 'anywhere' },
+	// Icon renders as a block, which puts an icon inside text on its own line.
+	inlineIcon: { display: 'inline-block', verticalAlign: 'middle' },
 	// Banner has no option to preserve line breaks in error details or wrap unbroken strings.
 	error: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
 });
