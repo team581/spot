@@ -164,20 +164,26 @@
           linux-builder =
             (bootstrapBuilder.override (previous: {
               modules = previous.modules ++ [
-                {
-                  # Reclaim disk space before the on-demand VM shuts down after ten idle minutes.
-                  services.fstrim.interval = "*:0/5";
-                  systemd.timers.fstrim.timerConfig = {
-                    AccuracySec = "1s";
-                    RandomizedDelaySec = "0";
-                  };
-                  nix.settings = {
-                    extra-substituters = [ "https://nix.spot.frc581.com" ];
-                    extra-trusted-public-keys = [
-                      "nix.spot.frc581.com-1:mmw20K4h4s91M+Ukc1ZuOB2Su3L5AhfaSFDcU+TTQ4E="
-                    ];
-                  };
-                }
+                (
+                  { config, ... }:
+                  {
+                    # The store database persists when the VM's read-only store image changes.
+                    systemd.services.register-nix-paths.serviceConfig.ExecStartPost =
+                      "-${lib.getExe' config.nix.package.out "nix-store"} --store local --verify";
+                    # Reclaim disk space before the on-demand VM shuts down after ten idle minutes.
+                    services.fstrim.interval = "*:0/5";
+                    systemd.timers.fstrim.timerConfig = {
+                      AccuracySec = "1s";
+                      RandomizedDelaySec = "0";
+                    };
+                    nix.settings = {
+                      extra-substituters = [ "https://nix.spot.frc581.com" ];
+                      extra-trusted-public-keys = [
+                        "nix.spot.frc581.com-1:mmw20K4h4s91M+Ukc1ZuOB2Su3L5AhfaSFDcU+TTQ4E="
+                      ];
+                    };
+                  }
+                )
               ];
             })).overrideAttrs
               (previous: {
