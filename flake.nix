@@ -165,6 +165,12 @@
             (bootstrapBuilder.override (previous: {
               modules = previous.modules ++ [
                 {
+                  # Reclaim disk space before the on-demand VM shuts down after ten idle minutes.
+                  services.fstrim.interval = "*:0/5";
+                  systemd.timers.fstrim.timerConfig = {
+                    AccuracySec = "1s";
+                    RandomizedDelaySec = "0";
+                  };
                   nix.settings = {
                     extra-substituters = [ "https://nix.spot.frc581.com" ];
                     extra-trusted-public-keys = [
