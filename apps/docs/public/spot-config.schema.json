@@ -75,7 +75,7 @@
 					"exclusiveMinimum": 0.0
 				},
 				"rms": {
-					"description": "RMS reprojection error of the calibration in pixels.",
+					"description": "RMS reprojection error of the calibration in pixels. Estimate standard deviations include\nit as corner noise, assuming 1 pixel when absent.",
 					"type": ["number", "null"],
 					"format": "double",
 					"minimum": 0.0

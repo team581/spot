@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use nalgebra::Isometry3;
 
 use crate::apriltag::{self, ImageView, Lens, Tag};
-use crate::calibration::{Charuco, View};
+use crate::calibration::{Charuco, MAX_RMS, View};
 use crate::config::{Calibration, CameraConfig, FieldLayout, RobotConfig};
 use crate::decode;
 use crate::pose::{self, Estimate, TagObservation};
@@ -149,6 +149,16 @@ fn estimate(
         return (Vec::new(), None);
     };
     let calibration = processing.calibration.clone().unwrap_or_else(|| Calibration::assumed(size));
+    // Lens model error moves whole edges, so the edges' scatter can't show it. Model it as
+    // independent noise per corner, which blurs the tag's shape, plus a shift shared by the tag's
+    // corners, which moves the tag relative to others. Each gets the calibration's RMS, which is
+    // per corner over both axes; without one, assume the worst a calibration may have.
+    let model_variance = calibration.rms.unwrap_or(MAX_RMS).powi(2) / 2.0;
+    let model = apriltag::CornerCovariance::from_fn(|r, c| {
+        let shared = if r % 2 == c % 2 { 1.0 } else { 0.0 };
+        let independent = if r == c { 1.0 } else { 0.0 };
+        (shared + independent) * model_variance
+    });
     let tags: Vec<TagObservation> = detections
         .iter()
         .filter(|d| !processing.ignored_tags.contains(&d.id))
@@ -158,6 +168,7 @@ fn estimate(
             Some(TagObservation {
                 id: d.id,
                 pixels: d.corners,
+                covariance: d.covariance + model,
                 field: pose::tag_corners(layout.tags.get(&d.id)?, processing.tag_size),
             })
         })
