@@ -19,6 +19,8 @@ Spot SHALL produce at most one estimate per camera per frame, with no smoothing 
 
 Each estimate SHALL be a field-relative 6-DOF robot pose (x, y, z, roll, pitch, yaw), using the camera's mount and all of the frame's usable tags together.
 
+Spot SHALL scale each corner residual by the shortest image edge of its tag relative to the largest such edge in the frame. Reported reprojection error SHALL remain the unweighted RMS in pixels.
+
 #### Scenario: Several tags in view
 
 - **WHEN** a frame contains several tags in the field layout

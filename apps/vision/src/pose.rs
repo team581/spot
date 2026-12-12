@@ -84,6 +84,7 @@ struct Problem {
     field: Vec<Vector3<f64>>,
     /// Undistorted normalized image coordinates.
     image: Vec<Vector2<f64>>,
+    scales: Vec<f64>,
     /// Optical-from-robot rotation and camera position in the robot frame.
     mount_rotation: Matrix3<f64>,
     mount_offset: Vector3<f64>,
@@ -114,13 +115,13 @@ impl Problem {
         let (a, c) = self.transform(&UnitQuaternion::from_euler_angles(0.0, 0.0, theta));
         let mut normal = Matrix2::zeros();
         let mut rhs = Vector2::zeros();
-        for (p, uv) in self.field.iter().zip(&self.image) {
+        for ((p, uv), &scale) in self.field.iter().zip(&self.image).zip(&self.scales) {
             let d = a * p - c;
             for (row, value) in [(0, uv.x), (1, uv.y)] {
                 let j =
                     Vector2::new(a[(row, 0)] - value * a[(2, 0)], a[(row, 1)] - value * a[(2, 1)]);
-                normal += j * j.transpose();
-                rhs += j * (d[row] - value * d.z);
+                normal += j * j.transpose() * scale.powi(2);
+                rhs += j * (d[row] - value * d.z) * scale.powi(2);
             }
         }
         normal.try_inverse().map(|inverse| inverse * rhs)
@@ -128,6 +129,18 @@ impl Problem {
 
     /// Pixel residuals followed by the floor prior, or `None` if any corner is behind the camera.
     fn residuals(&self, params: &Params) -> Option<Vec<f64>> {
+        let mut residuals = self.pixel_residuals(params)?;
+        for (xy, scale) in residuals.as_chunks_mut::<2>().0.iter_mut().zip(&self.scales) {
+            xy[0] *= scale;
+            xy[1] *= scale;
+        }
+        residuals.push(params[2] / FLOOR_HEIGHT_SIGMA);
+        residuals.push(params[3] / FLOOR_TILT_SIGMA);
+        residuals.push(params[4] / FLOOR_TILT_SIGMA);
+        Some(residuals)
+    }
+
+    fn pixel_residuals(&self, params: &Params) -> Option<Vec<f64>> {
         let (a, c) = self.transform(&rotation(params));
         let t = Vector3::new(params[0], params[1], params[2]);
         let mut residuals = Vec::with_capacity(self.field.len() * 2 + 3);
@@ -139,9 +152,6 @@ impl Problem {
             residuals.push((o.x / o.z - uv.x) * self.focal.x);
             residuals.push((o.y / o.z - uv.y) * self.focal.y);
         }
-        residuals.push(params[2] / FLOOR_HEIGHT_SIGMA);
-        residuals.push(params[3] / FLOOR_TILT_SIGMA);
-        residuals.push(params[4] / FLOOR_TILT_SIGMA);
         Some(residuals)
     }
 
@@ -151,8 +161,7 @@ impl Problem {
 
     /// RMS corner reprojection error in pixels, without the prior.
     fn pixel_error(&self, params: &Params) -> f64 {
-        self.residuals(params).map_or(f64::INFINITY, |r| {
-            let pixels = &r[..self.field.len() * 2];
+        self.pixel_residuals(params).map_or(f64::INFINITY, |pixels| {
             (pixels.iter().map(|v| v * v).sum::<f64>() / self.field.len() as f64).sqrt()
         })
     }
@@ -224,7 +233,25 @@ pub fn solve(
     if tags.is_empty() {
         return None;
     }
+    // Small or foreshortened tags have less precise corners. Scale by the shortest
+    // projected edge relative to the best-resolved tag, keeping single-tag solves unchanged.
+    let spans: Vec<_> = tags
+        .iter()
+        .map(|tag| {
+            let p = tag.pixels;
+            (0..4)
+                .map(|i| {
+                    let [x, y] = p[i];
+                    let [u, v] = p[(i + 1) % 4];
+                    (x - u).hypot(y - v)
+                })
+                .fold(f64::INFINITY, f64::min)
+                .max(1.0)
+        })
+        .collect();
+    let largest = spans.iter().copied().fold(1.0, f64::max);
     let problem = Problem {
+        scales: spans.iter().flat_map(|span| [span / largest; 4]).collect(),
         field: tags.iter().flat_map(|t| t.field.map(|p| p.coords)).collect(),
         image: tags
             .iter()
@@ -357,6 +384,25 @@ mod tests {
             Vector3::new(x, y, z).into(),
             UnitQuaternion::from_euler_angles(0.0, 0.0, yaw_deg.to_radians()),
         )
+    }
+
+    #[test]
+    fn small_noisy_tag_has_limited_influence_but_still_counts_toward_pixel_error() {
+        let camera = Isometry3::identity();
+        let mut far = observe(3, facing(8.0, 0.0, 0.0, 180.0), &camera);
+        for p in &mut far.pixels {
+            p[0] += 3.0;
+        }
+        let tags = [
+            observe(1, facing(1.5, -0.5, 0.2, 180.0), &camera),
+            observe(2, facing(2.8, 0.5, -0.2, 180.0), &camera),
+            observe(4, facing(1.5, 0.5, 0.2, 180.0), &camera),
+            far,
+        ];
+        let estimate = solve(&tags, &calibration(), &camera, (1280, 800)).unwrap();
+        let pose = estimate.primary.pose;
+        assert!(pose.translation.vector.norm() < 0.003, "{pose:?}");
+        assert!(estimate.primary.error > 1.0, "{estimate:?}");
     }
 
     #[test]
