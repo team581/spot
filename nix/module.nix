@@ -83,7 +83,10 @@ in
     systemd.services.spot-vision = {
       description = "Team 581 Spot Vision";
       wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" ];
+      after = [
+        "network.target"
+        "nvpmodel.service"
+      ];
       # The Jetson multimedia libraries run lsmod.
       path = [ pkgs.kmod ];
       unitConfig = {
