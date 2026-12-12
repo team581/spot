@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.1.1](https://github.com/team581/spot/compare/java-client-v2026.1.0...java-client-v2026.1.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **java-client:** fail fast on invalid inputs and clear closed resources ([#77](https://github.com/team581/spot/issues/77)) ([49b0c3f](https://github.com/team581/spot/commit/49b0c3f647df6f6e6f42e633e43cf765c1c1a83d))
+
 ## [2026.1.0](https://github.com/team581/spot/compare/java-client-v2026.0.1...java-client-v2026.1.0) (2026-11-19)
 
 

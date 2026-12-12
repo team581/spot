@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/team581/spot/compare/camera-preview-v1.2.1...camera-preview-v2.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* cameras.<name>.calibrations is no longer accepted. Move each camera's calibrations to devices.<serial>.calibrations, using the camera's serial, or to devices.<serial>.ports.<port>.calibrations when it has a port.
+
+### Features
+
+* key calibrations by device serial ([a75e43a](https://github.com/team581/spot/commit/a75e43a6259c92b51a932fba48133bbde54c1f3d))
+
 ## [1.2.1](https://github.com/team581/spot/compare/camera-preview-v1.2.0...camera-preview-v1.2.1) (2026-11-26)
 
 
