@@ -36,7 +36,7 @@ export default function System() {
 	const status = useStatus().data;
 	const cameras = status?.cameras ?? [];
 	return (
-		<Page title="System" contentWidth={960}>
+		<Page title="System">
 			<ErrorText error={error} />
 			<Grid gap={6} columns={{ minWidth: 320, max: 2 }}>
 				<Panel title="Jetson">

@@ -277,7 +277,7 @@ export default function CameraDetail() {
 	const camera = status.data?.cameras.find((c) => c.name === name);
 	if (!camera) {
 		return (
-			<Page title={name} contentWidth={960}>
+			<Page title={name}>
 				<Text as="p">
 					{status.data ? 'This camera is not configured.' : 'Loading…'} <Link href="/">All cameras</Link>
 				</Text>
@@ -285,7 +285,7 @@ export default function CameraDetail() {
 		);
 	}
 	return (
-		<Page title={name} contentWidth={960}>
+		<Page title={name}>
 			<Grid columns={{ minWidth: 360, max: 2 }} gap={6} align="start">
 				<VStack gap={6}>
 					<Panel variant="card" padding={0}>

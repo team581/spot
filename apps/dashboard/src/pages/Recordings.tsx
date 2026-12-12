@@ -11,7 +11,7 @@ export default function Recordings() {
 	const { data: recordings, error } = useRecordings();
 	const router = useRouter();
 	return (
-		<Page title="Recordings" contentWidth="full">
+		<Page title="Recordings">
 			<ErrorText error={error} />
 			{recordings?.length ? (
 				<Panel padding={0}>

@@ -231,7 +231,7 @@ export default function Devices() {
 	const serials = devices.map((d) => d.serial).filter(Boolean);
 	const shared = new Set(serials.filter((s, i) => serials.indexOf(s) !== i));
 	return (
-		<Page title="Devices" contentWidth="full">
+		<Page title="Devices">
 			<Section maxWidth="48rem" padding={0} variant="transparent">
 				<Text as="p" color="secondary">
 					Assign each connected camera to a camera name from the robot config, or a new one. Cameras are found by

@@ -160,7 +160,7 @@ export default function Config() {
 			? 'No overrides to discard.'
 			: undefined;
 	return (
-		<Page title="Config" contentWidth="full">
+		<Page title="Config">
 			<ErrorText error={error} />
 			{view?.error ? (
 				<Banner

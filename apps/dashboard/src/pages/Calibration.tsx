@@ -226,13 +226,13 @@ function SessionPanel({ session }: { session: Session }) {
 	const progress = Math.round(session.coverage.progress * 100);
 	return (
 		<VStack gap={4}>
+			<Text as="p" role="status" size="2xl" weight="medium">
+				{session.capturing ? session.reason || 'Show the board to the camera' : 'Capture paused'}
+			</Text>
 			<Panel variant="card" padding={0}>
 				<CalibrationView session={session} />
 			</Panel>
 			<VStack gap={2}>
-				<Text as="p" role="status" weight="medium">
-					{session.capturing ? session.reason || 'Show the board to the camera' : 'Capture paused'}
-				</Text>
 				<ProgressBar label="Coverage" isLabelHidden value={progress} variant="success" />
 				<Text as="p" color="secondary">
 					Coverage: {progress}% · Captured views: {session.frames.length} of at least {session.min_frames}. Views are
@@ -341,7 +341,7 @@ function StartPanel({ camera }: { camera: string }) {
 	const start = $api.useMutation('post', '/api/calibration/{camera}', { onSuccess: setSession });
 	return (
 		<>
-			<Text as="p" color="secondary">
+			<Text as="p" size="lg">
 				Calibrate at the mode the camera will run in. Once started, views are captured automatically as you move the
 				board, so keep it flat and move it slowly.
 			</Text>
@@ -406,10 +406,11 @@ export default function Calibration() {
 	const [camera, setCamera] = useState('');
 	const selected = cameras.some((c) => c.name === camera) ? camera : (cameras[0]?.name ?? '');
 	return (
-		<Page title="Calibration" contentWidth={640}>
-			<Grid columns={{ minWidth: 280, max: 2 }} gap={5} align="start">
+		<Page title="Calibration">
+			<HStack wrap="wrap" gap={5} vAlign="start">
 				<Panel
 					title="Camera"
+					xstyle={styles.camera}
 					action={
 						<Selector
 							label="Camera"
@@ -425,7 +426,7 @@ export default function Calibration() {
 				>
 					<CameraPanelBody camera={selected} />
 				</Panel>
-				<Panel title="Board">
+				<Panel title="Board" xstyle={styles.board}>
 					{settings.isError ? (
 						<ErrorText error={settings.error} />
 					) : settings.isPending ? (
@@ -434,7 +435,7 @@ export default function Calibration() {
 						<BoardForm settings={settings.data} />
 					)}
 				</Panel>
-			</Grid>
+			</HStack>
 		</Page>
 	);
 }

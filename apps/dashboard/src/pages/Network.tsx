@@ -238,7 +238,7 @@ function Ethernet() {
 export default function Network() {
 	const { data: settings, error } = useSettings();
 	return (
-		<Page title="Network" contentWidth={640}>
+		<Page title="Network">
 			<Grid columns={{ minWidth: 280, max: 2 }} gap={6} align="start">
 				<Panel title="Robot">
 					<ErrorText error={error} />

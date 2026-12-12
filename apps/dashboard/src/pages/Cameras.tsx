@@ -114,7 +114,7 @@ export default function Cameras() {
 	const [previewPath, setPreviewPath] = useState<string>();
 	const preview = unassigned.find((d) => d.path === previewPath);
 	return (
-		<Page title="Cameras" contentWidth="full" action={<Button href="/devices" label="Assign devices" />}>
+		<Page title="Cameras" action={<Button href="/devices" label="Assign devices" />}>
 			{status.data ? (
 				cameras.length > 0 ? (
 					<Grid columns={{ minWidth: 320, max: 2 }} gap={6}>

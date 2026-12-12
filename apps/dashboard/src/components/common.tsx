@@ -43,17 +43,7 @@ function StatusBanners() {
 	);
 }
 
-export function Page({
-	title,
-	action,
-	contentWidth,
-	children,
-}: {
-	title: ReactNode;
-	action?: ReactNode;
-	contentWidth: 640 | 960 | 'full';
-	children: ReactNode;
-}) {
+export function Page({ title, action, children }: { title: ReactNode; action?: ReactNode; children: ReactNode }) {
 	const body = useRef<HTMLDivElement>(null);
 	/*
 	 * The page body scrolls under its pinned header, not AppShell's main, so the skip link's focus moves on to the body
@@ -73,7 +63,6 @@ export function Page({
 	}, []);
 	return (
 		<Layout
-			contentWidth={contentWidth === 'full' ? undefined : contentWidth}
 			header={
 				<LayoutHeader hasDivider padding={4}>
 					<HStack gap={2} wrap="wrap" vAlign="center" hAlign="between">

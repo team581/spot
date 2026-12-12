@@ -164,7 +164,6 @@ export default function ReplayPage() {
 	return (
 		<Page
 			title={name}
-			contentWidth="full"
 			action={
 				// oxlint-disable-next-line react/jsx-props-no-spreading -- Button forwards native anchor attributes in link mode but only types button attributes.
 				<Button as="a" href={url} label="Download" icon={<Icon icon={Download} />} {...{ download: true }} />
