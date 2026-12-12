@@ -30,10 +30,10 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           cache-workspaces: apps/vision
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           install_args: hk pkl shfmt
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           cache: true
       - name: Mount OpenCV cache
