@@ -31,6 +31,13 @@ Live and replay camera images SHALL outline detected tags with a two-pixel strok
 - **WHEN** a camera is streaming
 - **THEN** the field view shows its image in its view frustum, live or in a replay
 
+#### Scenario: Connecting an unassigned camera
+
+- **WHEN** Spot discovers a connected camera without an assignment
+- **THEN** Cameras lists it above the configured feeds with preview and assignment controls
+- **AND** System lists it as Unassigned without reporting stream metrics
+- **AND** both lists update without a reload when it disconnects or is assigned
+
 #### Scenario: Previewing an unassigned camera
 
 - **WHEN** a user selects **Preview** for a connected, unassigned device on the Cameras page

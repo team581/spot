@@ -6,15 +6,14 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Link } from '@astryxdesign/core/Link';
 import { Section } from '@astryxdesign/core/Section';
-import { Table, pixel, proportional } from '@astryxdesign/core/Table';
-import type { TableColumn } from '@astryxdesign/core/Table';
+import { AssignCamera, sharedSerials } from '../components/AssignCamera';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { useRouter } from '@tanstack/react-router';
 import { calibrationsOf } from '../api';
 import type { DeviceStatus } from '../api';
-import { useConfig, useDevices, useStatus } from '../queries';
+import { useConfig, useDevices, useEditOverrides, useStatus } from '../queries';
 import { useAllDetections, useAllImages } from '../live';
 import { ErrorText, Page, Panel, StateBadge } from '../components/common';
 import { fmt } from '../format';
@@ -110,11 +109,55 @@ export default function Cameras() {
 	const router = useRouter();
 	const status = useStatus();
 	const cameras = status.data?.cameras ?? [];
-	const unassigned = useDevices().data?.filter((d) => !d.camera) ?? [];
+	const { data: devices = [], error } = useDevices();
+	const unassigned = devices.filter((d) => !d.camera);
+	const shared = sharedSerials(devices);
+	const configured = useConfig().data?.config?.cameras ?? {};
+	const edit = useEditOverrides();
 	const [previewPath, setPreviewPath] = useState<string>();
 	const preview = unassigned.find((d) => d.path === previewPath);
 	return (
 		<Page title="Cameras" action={<Button href="/devices" label="Assign devices" />}>
+			<ErrorText error={error} />
+			<ErrorText error={edit.error} />
+			{unassigned.length > 0 ? (
+				<Panel title="Unassigned cameras" variant="card">
+					{unassigned.map((d) => (
+						<VStack key={`${d.path}:${d.serial}`} gap={3}>
+							<HStack vAlign="center" hAlign="between" wrap="wrap" gap={3}>
+								<VStack gap={1}>
+									<Text weight="semibold" xstyle={common.wrap}>
+										{d.product}
+									</Text>
+									<Text color="secondary" xstyle={common.wrap}>
+										{d.serial ? `Serial ${d.serial}` : 'No serial'}
+										{d.port ? ` · Port ${d.port}` : ''} · {d.path}
+									</Text>
+								</VStack>
+								<HStack vAlign="center" wrap="wrap" gap={3}>
+									<Button
+										label={`${preview === d ? 'Close preview of' : 'Preview'} ${d.path}`}
+										size="sm"
+										aria-expanded={preview === d}
+										onClick={() => {
+											setPreviewPath(preview === d ? undefined : d.path);
+										}}
+									>
+										{preview === d ? 'Close preview' : 'Preview'}
+									</Button>
+									<AssignCamera device={d} cameras={configured} shared={shared.has(d.serial)} edit={edit} />
+								</HStack>
+							</HStack>
+							{preview === d ? <DevicePreview device={d} /> : null}
+						</VStack>
+					))}
+					<datalist id="camera-names">
+						{Object.keys(configured).map((name) => (
+							<option key={name} value={name} />
+						))}
+					</datalist>
+				</Panel>
+			) : null}
 			{status.data ? (
 				cameras.length > 0 ? (
 					<Grid columns={{ minWidth: 320, max: 2 }} gap={6}>
@@ -139,7 +182,7 @@ export default function Cameras() {
 							</ClickableCard>
 						))}
 					</Grid>
-				) : (
+				) : unassigned.length === 0 ? (
 					<Section maxWidth="42rem" paddingInline={0}>
 						<VStack gap={4}>
 							<Heading level={4} accessibilityLevel={2}>
@@ -151,46 +194,9 @@ export default function Cameras() {
 							</Text>
 						</VStack>
 					</Section>
-				)
+				) : null
 			) : null}
 			{cameras.length > 0 ? <Field /> : null}
-			{unassigned.length > 0 ? (
-				<Panel title="Unassigned devices" action={<Link href="/devices">Assign</Link>} padding={0}>
-					<Table<DeviceStatus>
-						aria-label="Unassigned devices"
-						density="compact"
-						data={unassigned}
-						idKey="path"
-						columns={
-							[
-								{ key: 'path', header: 'Device', width: proportional(2, { minWidth: 220 }) },
-								{ key: 'product', header: 'Product' },
-								{ key: 'serial', header: 'Serial', renderCell: (d) => d.serial ?? '—' },
-								{ key: 'port', header: 'Port', renderCell: (d) => d.port ?? '—' },
-								{
-									key: 'preview',
-									header: 'Preview',
-									width: pixel(152),
-									align: 'end',
-									renderCell: (d) => (
-										<Button
-											label={`${preview === d ? 'Close preview of' : 'Preview'} ${d.path}`}
-											size="sm"
-											aria-expanded={preview === d}
-											onClick={() => {
-												setPreviewPath(preview === d ? undefined : d.path);
-											}}
-										>
-											{preview === d ? 'Close preview' : 'Preview'}
-										</Button>
-									),
-								},
-							] satisfies TableColumn<DeviceStatus>[]
-						}
-					/>
-					{preview ? <DevicePreview key={preview.path} device={preview} /> : null}
-				</Panel>
-			) : null}
 		</Page>
 	);
 }

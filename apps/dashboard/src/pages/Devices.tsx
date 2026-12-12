@@ -11,106 +11,11 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import type { CameraConfig, DeviceStatus } from '../api';
-import type { Json } from '../overrides';
+import type { DeviceStatus } from '../api';
+import { AssignCamera, sharedSerials } from '../components/AssignCamera';
 import { $api, useConfig, useDevices, useEditOverrides } from '../queries';
 import { ErrorText, Page, Panel } from '../components/common';
 import { common } from '../components/common.stylex';
-
-const defaultMode = '1280x800@120';
-
-function Assign({
-	device: d,
-	cameras,
-	shared,
-	edit,
-}: {
-	device: DeviceStatus;
-	cameras: Record<string, CameraConfig>;
-	shared: boolean;
-	edit: ReturnType<typeof useEditOverrides>;
-}) {
-	const form = useForm({
-		defaultValues: { name: d.camera ?? '' },
-		onSubmit: ({ value }) => {
-			// Enter submits even while the button only looks disabled, so it can show why in a tooltip.
-			if (disabledReason) {
-				return;
-			}
-			assign(value.name.trim());
-		},
-	});
-	const name = useSelector(form.store, (state) => state.values.name).trim();
-	const disabledReason = edit.isPending
-		? 'Wait for the current assignment to finish.'
-		: d.serial
-			? shared && !d.port
-				? 'A shared serial needs a USB port to tell devices apart.'
-				: name
-					? undefined
-					: 'Enter a camera name to assign.'
-			: 'Set a device serial before assigning it.';
-	const assign = (camera: string) => {
-		const changes: [string[], Json][] = [];
-		const select = (key: string, current: CameraConfig | undefined, serial: string, port: string | null) => {
-			changes.push([['cameras', key, 'serial'], serial]);
-			if (port != null || current?.port != null) {
-				changes.push([['cameras', key, 'port'], port]);
-			}
-		};
-		const target = cameras[camera];
-		// The device's current camera must let go of it, or two names would claim one device.
-		const old = d.camera === camera ? undefined : d.camera;
-		const previous = old ? cameras[old] : undefined;
-		if (old && previous && target) {
-			// Swap, so fixing two cameras assigned to each other's names takes one assignment.
-			select(old, previous, target.serial, target.port ?? null);
-		} else if (old && previous) {
-			// Rename, keeping the camera's settings.
-			changes.push([['cameras', camera], previous], [['cameras', old], null]);
-		} else if (!target && !d.modes.includes(defaultMode) && d.modes[0]) {
-			// New cameras default to a mode this device may not support.
-			changes.push([['cameras', camera, 'mode'], d.modes[0]]);
-		}
-		// The port only tells apart cameras that share a serial.
-		select(camera, target ?? previous, d.serial!, shared ? d.port! : null);
-		edit.set(changes);
-	};
-	return (
-		<form
-			onSubmit={(e) => {
-				e.preventDefault();
-				void form.handleSubmit();
-			}}
-		>
-			<HStack vAlign="center" gap={2} width="max-content">
-				<form.Field name="name">
-					{(field) => (
-						<TextInput
-							size="sm"
-							width="10rem"
-							htmlName={field.name}
-							label="Camera name"
-							isLabelHidden
-							placeholder="Camera name"
-							autoComplete="off"
-							data-1p-ignore
-							data-bwignore="true"
-							data-lpignore="true"
-							value={field.state.value}
-							onBlur={field.handleBlur}
-							onChange={field.handleChange}
-							// TextInput forwards native input attributes but doesn't type `list`, which links the camera-name suggestions.
-							// oxlint-disable-next-line react/jsx-props-no-spreading -- See above
-							{...{ list: 'camera-names' }}
-						/>
-					)}
-				</form.Field>
-				<Button label="Assign" size="sm" type="submit" isDisabled={Boolean(disabledReason)} tooltip={disabledReason} />
-			</HStack>
-		</form>
-	);
-}
 
 const serialPattern = /^[A-Za-z0-9]{1,48}$/;
 
@@ -228,8 +133,7 @@ export default function Devices() {
 	const devices = data ?? [];
 	const cameras = useConfig().data?.config?.cameras ?? {};
 	const edit = useEditOverrides();
-	const serials = devices.map((d) => d.serial).filter(Boolean);
-	const shared = new Set(serials.filter((s, i) => serials.indexOf(s) !== i));
+	const shared = sharedSerials(devices);
 	return (
 		<Page title="Devices">
 			<Section maxWidth="48rem" padding={0} variant="transparent">
@@ -291,7 +195,7 @@ export default function Devices() {
 											)}
 										</TableCell>
 										<TableCell>
-											<Assign device={d} cameras={cameras} shared={isShared} edit={edit} />
+											<AssignCamera device={d} cameras={cameras} shared={isShared} edit={edit} />
 										</TableCell>
 									</TableRow>
 								);

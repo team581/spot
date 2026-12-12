@@ -4,7 +4,7 @@ description: Assign a new camera, tune it, and set its mount.
 ---
 
 1. Plug the camera into the Jetson. For three or more Swyft cameras, [split them across USB ports](#wire-multiple-swyft-cameras).
-2. On the **Cameras** page, choose **Assign devices**, enter a camera name, and choose **Assign**.
+2. On **Cameras**, find the camera under **Unassigned cameras**. Choose **Preview** to check the feed, enter a camera name, and choose **Assign**.
    Names may use letters, digits, `-`, and `_`; they appear in NetworkTables topics.
 3. On the camera's page, set **Mode**, **Auto exposure**, **Exposure**, and **Gain** while watching the live view.
    Use manual exposure, as short as still detects tags at range, to limit motion blur.
@@ -36,12 +36,12 @@ For J19, use a USB-C data cable or a USB-C to USB-A data adapter with the Swyft 
 ## Cameras with the same serial
 
 Some cameras ship with identical serial numbers.
-Spot then also matches them by USB port, and the **Devices** page fills in `port` for you.
+Spot then also matches them by USB port, and the dashboard fills in `port` for you.
 Keep those cameras in the same Jetson ports, or give them unique serials.
 
 To give a Swyft USB camera a unique serial:
 
-1. On the **Devices** page, choose **Set serial** next to the camera's serial.
+1. On **Cameras**, choose **Assign devices**, then **Set serial** next to the camera's serial.
 2. Enter the new serial, using letters and digits, and choose **Write**.
 3. Replug the camera.
 4. Assign the camera again.
