@@ -137,9 +137,9 @@
             name = "jetson-deploy";
             runtimeInputs = [
               pkgs.nixos-rebuild-ng
-              pkgs.openssh
               pkgs.coreutils
-            ];
+            ]
+            ++ lib.optional (!pkgs.stdenv.hostPlatform.isDarwin) pkgs.openssh;
             text = ''
               key=$(mktemp)
               trap 'rm -f "$key"' EXIT
@@ -147,6 +147,13 @@
               export NIX_SSHOPTS="-i $key -o IdentitiesOnly=yes"
               host="team581@''${SPOT_HOST:-spot.local}"
               if [ "$#" -eq 0 ]; then set -- test; fi
+              ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+                # Use macOS SSH for local network access.
+                export PATH="/usr/bin:$PATH"
+                # Keep Linux build dependencies in the VM and copy the result directly to Spot.
+                NIX_SSHOPTS+=" -i $HOME/.local/share/linux-builder/keys/builder_ed25519 -o GlobalKnownHostsFile=${./tools/linux-builder-known-hosts}"
+                set -- "$@" --build-host builder@linux-builder
+              ''}
               nixos-rebuild "$@" --flake "$PWD#spot" --target-host "$host" --sudo
             '';
           };
