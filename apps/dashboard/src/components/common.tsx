@@ -1,60 +1,148 @@
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { cn } from 'cn';
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Card } from '@astryxdesign/core/Card';
+import { Code } from '@astryxdesign/core/Code';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Section } from '@astryxdesign/core/Section';
+import { Text } from '@astryxdesign/core/Text';
+import { Token } from '@astryxdesign/core/Token';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import type { StyleXStyles } from '@stylexjs/stylex';
+import { FileCog, TriangleAlert } from 'lucide-react';
 import type { CameraState } from '../api';
 import { stateLabel } from '../format';
+import { useStatus } from '../queries';
+import { common } from './common.stylex';
 
-export function PageTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+/** Spot's health and override notices, at the top of every page's content. */
+function StatusBanners() {
+	const { data: status, isError } = useStatus();
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-2">
-			<h1 className="font-heading text-2xl font-semibold">{children}</h1>
-			{action}
-		</div>
+		<>
+			{isError ? (
+				<Banner status="error" role="alert" title="Spot is not responding" description="Reconnecting…" />
+			) : status && status.state !== 'ready' ? (
+				<Banner status="warning" title={stateLabel(status.state)} description={status.error} />
+			) : null}
+			{status?.overrides_active ? (
+				<Banner
+					status="info"
+					icon={<Icon icon={FileCog} />}
+					title="Dashboard overrides differ from the robot config"
+					endContent={<Link href="/config">Review overrides</Link>}
+				/>
+			) : null}
+		</>
+	);
+}
+
+export function Page({ title, action, children }: { title: ReactNode; action?: ReactNode; children: ReactNode }) {
+	const body = useRef<HTMLDivElement>(null);
+	/*
+	 * The page body scrolls under its pinned header, not AppShell's main, so the skip link's focus moves on to the body
+	 * for the keyboard to scroll it.
+	 */
+	useEffect(() => {
+		const main = body.current?.closest<HTMLElement>('[role="main"], main');
+		const forward = (event: FocusEvent) => {
+			if (event.target === main) {
+				body.current?.focus({ preventScroll: true });
+			}
+		};
+		main?.addEventListener('focus', forward);
+		return () => {
+			main?.removeEventListener('focus', forward);
+		};
+	}, []);
+	return (
+		<Layout
+			header={
+				<LayoutHeader hasDivider padding={4}>
+					<HStack gap={2} wrap="wrap" vAlign="center" hAlign="between">
+						<Heading level={1} xstyle={common.wrap}>
+							{title}
+						</Heading>
+						{action}
+					</HStack>
+				</LayoutHeader>
+			}
+		>
+			<LayoutContent ref={body} tabIndex={-1} padding={4} xstyle={common.pageScroll}>
+				<div {...stylex.props(common.pageBody)}>
+					<VStack gap={5}>
+						<StatusBanners />
+						{children}
+					</VStack>
+				</div>
+			</LayoutContent>
+		</Layout>
 	);
 }
 
 export function Panel({
 	title,
 	action,
-	className,
+	variant = 'section',
+	padding = 4,
+	xstyle,
 	children,
 }: {
 	title?: ReactNode;
 	action?: ReactNode;
-	className?: string;
+	variant?: 'section' | 'card';
+	padding?: React.ComponentProps<typeof Section>['padding'];
+	xstyle?: StyleXStyles;
 	children: ReactNode;
 }) {
+	const Container = variant === 'card' ? Card : Section;
 	return (
-		<Card className={cn('min-w-0', className)}>
-			{title ? (
-				<CardHeader>
-					<CardTitle className="text-base">{title}</CardTitle>
-					{action ? <CardAction>{action}</CardAction> : null}
-				</CardHeader>
-			) : null}
-			<CardContent className="flex flex-col gap-3">{children}</CardContent>
-		</Card>
+		<Container
+			padding={padding}
+			// A Section has no visible edge, so its text stays on the page's content line, aligned with the navbar.
+			paddingInline={variant === 'section' ? 0 : undefined}
+			xstyle={[common.panel, xstyle]}
+		>
+			<VStack gap={4}>
+				{title || action ? (
+					<HStack gap={2} wrap="wrap" vAlign="center" hAlign="between">
+						{title ? (
+							<Heading level={4} accessibilityLevel={2} xstyle={common.wrap}>
+								{title}
+							</Heading>
+						) : null}
+						{action}
+					</HStack>
+				) : null}
+				<VStack gap={3}>{children}</VStack>
+			</VStack>
+		</Container>
 	);
 }
 
 /** A failure message; renders nothing without one. */
 export function ErrorText({ error }: { error: Error | string | null | undefined }) {
 	return error ? (
-		<p className="text-sm whitespace-pre-wrap text-destructive">{typeof error === 'string' ? error : error.message}</p>
+		<Banner
+			status="error"
+			role="alert"
+			title={
+				<Text type="inherit" color="inherit" xstyle={common.error}>
+					{typeof error === 'string' ? error : error.message}
+				</Text>
+			}
+		/>
 	) : null;
 }
 
 export function StateBadge({ state }: { state: CameraState }) {
-	return (
-		<span
-			className={cn(
-				'rounded-full border px-2 py-0.5 text-xs font-medium',
-				state === 'streaming' ? 'border-success/40 text-success' : 'border-warning/40 text-warning',
-			)}
-		>
-			{stateLabel(state)}
-		</span>
-	);
+	return <Token label={stateLabel(state)} color={state === 'streaming' ? 'green' : 'yellow'} size="sm" />;
 }
 
 /**
@@ -64,14 +152,15 @@ export function StateBadge({ state }: { state: CameraState }) {
 export function BuildVersion({ version, revision }: { version?: string | null; revision?: string | null }) {
 	if (version) {
 		return (
-			<a
+			<Link
+				as="a"
 				href={`https://github.com/team581/spot/releases/tag/spot-v${version}`}
 				target="_blank"
 				rel="noreferrer"
-				className="underline-offset-4 hover:underline"
+				type="inherit"
 			>
 				v{version}
-			</a>
+			</Link>
 		);
 	}
 	if (!revision) {
@@ -79,27 +168,42 @@ export function BuildVersion({ version, revision }: { version?: string | null; r
 	}
 	const dirty = revision.endsWith('-dirty');
 	return (
-		<a
+		<Link
+			as="a"
 			href={`https://github.com/team581/spot/commit/${revision.replace(/-dirty$/, '')}`}
 			target="_blank"
 			rel="noreferrer"
-			title={dirty ? 'Built with uncommitted changes' : undefined}
-			className={cn('font-mono underline-offset-4 hover:underline', dirty && 'text-warning')}
+			type="inherit"
 		>
-			{revision}
-		</a>
+			<Code size="inherit" color="inherit">
+				{revision}
+			</Code>
+			{dirty ? (
+				<>
+					{' '}
+					<Icon
+						icon={TriangleAlert}
+						color="warning"
+						size="xsm"
+						label="Built with uncommitted changes"
+						xstyle={common.inlineIcon}
+					/>
+				</>
+			) : null}
+		</Link>
 	);
 }
 
 export function DataList({ values }: { values: Record<string, ReactNode> }) {
 	return (
-		<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+		<MetadataList columns="single" label={{ position: 'start' }}>
 			{Object.entries(values).map(([key, value]) => (
-				<div className="contents" key={key}>
-					<dt className="text-muted-foreground">{key}</dt>
-					<dd className="wrap-anywhere">{value}</dd>
-				</div>
+				<MetadataListItem key={key} label={key}>
+					<Text type="inherit" xstyle={common.wrap}>
+						{value}
+					</Text>
+				</MetadataListItem>
 			))}
-		</dl>
+		</MetadataList>
 	);
 }

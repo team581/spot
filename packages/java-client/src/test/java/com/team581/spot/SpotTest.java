@@ -2,6 +2,7 @@ package com.team581.spot;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,17 +13,20 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.util.struct.Struct;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class SpotTest {
   private static final AprilTagFieldLayout EMPTY_FIELD = new AprilTagFieldLayout(List.of(), 16, 8);
+
+  private static final List<NetworkTableInstance> instances = new ArrayList<>();
 
   private NetworkTableInstance nt;
 
@@ -35,11 +39,12 @@ class SpotTest {
   @BeforeEach
   void setUp() {
     nt = NetworkTableInstance.create();
+    instances.add(nt);
   }
 
-  @AfterEach
-  void tearDown() {
-    nt.close();
+  @AfterAll
+  static void tearDown() {
+    instances.forEach(NetworkTableInstance::close);
   }
 
   @Test
@@ -107,6 +112,31 @@ class SpotTest {
       // Spot's publishers go away when it disconnects.
       publisher.close();
       assertEquals(Optional.empty(), spot.status());
+    }
+  }
+
+  @Test
+  void rejectsInvalidInputsAndClosesCleanly() {
+    assertThrows(NullPointerException.class, () -> new Spot(null, "", EMPTY_FIELD));
+    assertThrows(NullPointerException.class, () -> new Spot(nt, null, EMPTY_FIELD));
+    assertThrows(NullPointerException.class, () -> new Spot(nt, "", null));
+
+    try (var spot = new Spot(nt, "", EMPTY_FIELD)) {
+      assertThrows(NullPointerException.class, () -> spot.camera(null));
+      assertThrows(IllegalArgumentException.class, () -> spot.camera(""));
+      spot.camera("front");
+      spot.close();
+    }
+  }
+
+  @Test
+  void spotCameraRejectsNullCallbackAndClosesIdempotently() {
+    try (var spot = new Spot(nt, "", EMPTY_FIELD)) {
+      var camera = spot.camera("front");
+      assertThrows(NullPointerException.class, () -> camera.onEstimate(null));
+      camera.onEstimate(estimate -> {});
+      camera.close();
+      camera.close();
     }
   }
 }

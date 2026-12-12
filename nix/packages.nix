@@ -149,7 +149,7 @@ let
     ]
     ++ lib.optionals jetson [
       pkgs.cudaPackages.cuda_cudart
-      pkgs.cudaPackages.cuda_cccl
+      pkgs.cudaPackages.cccl
     ];
     # CI runs the tests; Jetson tests would also need the GPU.
     doCheck = false;

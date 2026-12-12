@@ -19,6 +19,9 @@ pub fn valid_serial(serial: &str) -> bool {
 /// byte, the used length, a big-endian record count, then records of `[length, type, data…]`.
 /// The serial record (type 3) holds an ASCII USB string descriptor.
 fn with_serial(block: &[u8], serial: &str) -> Result<Vec<u8>, String> {
+    if !valid_serial(serial) {
+        return Err("a serial must be 1 to 48 letters and digits".into());
+    }
     if block.len() != BLOCK || block[..2] != [0x55, 0xa5] {
         return Err("the camera's USB config block is missing".into());
     }
@@ -41,7 +44,10 @@ fn with_serial(block: &[u8], serial: &str) -> Result<Vec<u8>, String> {
     let records: Vec<&[u8]> =
         records.into_iter().filter(|r| r[1] != SERIAL).chain([&record[..]]).collect();
     let body = records.concat();
-    let mut out = vec![0x55, 0xa5, block[2], (6 + body.len()) as u8];
+    let Ok(used) = u8::try_from(6 + body.len()) else {
+        return Err("the camera's USB config block is full".into());
+    };
+    let mut out = vec![0x55, 0xa5, block[2], used];
     out.extend((records.len() as u16).to_be_bytes());
     out.extend(body);
     out.resize(BLOCK, 0xff);
@@ -286,5 +292,21 @@ mod tests {
         assert!(!valid_serial(""));
         assert!(!valid_serial("front left"));
         assert!(!valid_serial(&"A".repeat(49)));
+    }
+
+    #[test]
+    fn rejects_invalid_serial_and_overflowing_block() {
+        let shipped = block("55 a5 92 0f 00 02 06 2f 42 58 60 10 03 08 d2");
+        assert!(with_serial(&shipped, "").is_err());
+        assert!(with_serial(&shipped, &"A".repeat(49)).is_err());
+
+        // Existing 236-byte record brings used to 242; a 10-char serial adds 14 bytes (256 total,
+        // which would wrap the u8 length byte to 0).
+        let mut near_full = vec![0xff; BLOCK];
+        near_full[..6].copy_from_slice(&[0x55, 0xa5, 0x92, 242, 0x00, 0x01]);
+        near_full[6] = 236;
+        near_full[7] = 0x01;
+        assert!(with_serial(&near_full, &"A".repeat(10)).is_err());
+        assert!(with_serial(&near_full, &"A".repeat(9)).is_ok());
     }
 }

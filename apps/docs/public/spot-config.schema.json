@@ -10,6 +10,17 @@
 			"additionalProperties": {
 				"$ref": "#/$defs/CameraConfig"
 			},
+			"default": {},
+			"propertyNames": {
+				"pattern": "^[A-Za-z0-9_-]+$"
+			}
+		},
+		"devices": {
+			"description": "Physical cameras keyed by USB serial, so their calibrations follow them between names.",
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/DeviceConfig"
+			},
 			"default": {}
 		},
 		"ignored_tags": {
@@ -35,11 +46,13 @@
 			"properties": {
 				"cx": {
 					"type": "number",
-					"format": "double"
+					"format": "double",
+					"minimum": 0.0
 				},
 				"cy": {
 					"type": "number",
-					"format": "double"
+					"format": "double",
+					"minimum": 0.0
 				},
 				"distortion": {
 					"description": "`[k1, k2, p1, p2, k3]`",
@@ -53,16 +66,19 @@
 				},
 				"fx": {
 					"type": "number",
-					"format": "double"
+					"format": "double",
+					"exclusiveMinimum": 0.0
 				},
 				"fy": {
 					"type": "number",
-					"format": "double"
+					"format": "double",
+					"exclusiveMinimum": 0.0
 				},
 				"rms": {
 					"description": "RMS reprojection error of the calibration in pixels.",
 					"type": ["number", "null"],
-					"format": "double"
+					"format": "double",
+					"minimum": 0.0
 				}
 			},
 			"additionalProperties": false,
@@ -71,14 +87,6 @@
 		"CameraConfig": {
 			"type": "object",
 			"properties": {
-				"calibrations": {
-					"description": "Calibrations keyed by resolution, for example `1280x800`.",
-					"type": "object",
-					"additionalProperties": {
-						"$ref": "#/$defs/Calibration"
-					},
-					"default": {}
-				},
 				"controls": {
 					"$ref": "#/$defs/Controls",
 					"default": {}
@@ -102,7 +110,8 @@
 				},
 				"port": {
 					"description": "USB port path, for example `1-2.2`. Only used to tell apart cameras that share a\nserial, which is the default for some cameras.",
-					"type": ["string", "null"]
+					"type": ["string", "null"],
+					"minLength": 1
 				},
 				"required": {
 					"description": "Spot is not ready unless this camera is streaming and calibrated.",
@@ -111,7 +120,8 @@
 				},
 				"serial": {
 					"description": "USB serial number.",
-					"type": "string"
+					"type": "string",
+					"minLength": 1
 				}
 			},
 			"additionalProperties": false,
@@ -143,11 +153,36 @@
 			},
 			"additionalProperties": false
 		},
+		"DeviceConfig": {
+			"type": "object",
+			"properties": {
+				"calibrations": {
+					"description": "Calibrations keyed by resolution, for example `1280x800`.",
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/Calibration"
+					},
+					"default": {},
+					"propertyNames": {
+						"pattern": "^[1-9]\\d*x[1-9]\\d*$"
+					}
+				},
+				"ports": {
+					"description": "Calibrations of cameras that share this serial, keyed by USB port. Used by cameras\nwith a `port`.",
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/PortConfig"
+					},
+					"default": {}
+				}
+			},
+			"additionalProperties": false
+		},
 		"Mode": {
 			"description": "Capture mode as WIDTHxHEIGHT@FPS",
 			"type": "string",
 			"examples": ["1280x800@120"],
-			"pattern": "^\\d+x\\d+@\\d+$"
+			"pattern": "^[1-9]\\d*x[1-9]\\d*@[1-9]\\d*$"
 		},
 		"Mount": {
 			"description": "Translation in meters and rotation in degrees, as WPILib's `Transform3d` and `Rotation3d`.\nPositive pitch points the lens down.",
@@ -182,6 +217,23 @@
 					"type": "number",
 					"format": "double",
 					"default": 0.0
+				}
+			},
+			"additionalProperties": false
+		},
+		"PortConfig": {
+			"type": "object",
+			"properties": {
+				"calibrations": {
+					"description": "Calibrations keyed by resolution, for example `1280x800`.",
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/Calibration"
+					},
+					"default": {},
+					"propertyNames": {
+						"pattern": "^[1-9]\\d*x[1-9]\\d*$"
+					}
 				}
 			},
 			"additionalProperties": false

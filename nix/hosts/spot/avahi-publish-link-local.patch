@@ -1,0 +1,13 @@
+--- a/avahi-core/iface.c
++++ b/avahi-core/iface.c
+@@ -703,8 +703,8 @@
+     AvahiInterfaceAddress *b;
+     assert(a);
+ 
+-    /* Publish public and non-deprecated IP addresses */
+-    if (a->global_scope && !a->deprecated)
++    /* Publish every non-deprecated IP address, including link-local ones next to public ones */
++    if (!a->deprecated)
+         return 1;
+ 
+     /* Publish link-local and deprecated IP addresses only if they are

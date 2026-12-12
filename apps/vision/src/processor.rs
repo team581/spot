@@ -31,7 +31,7 @@ impl Processing {
         layout: Option<Arc<FieldLayout>>,
     ) -> Self {
         Processing {
-            calibration: camera.calibration().cloned(),
+            calibration: config.calibration(camera).cloned(),
             mount: camera.mount.isometry(),
             tag_size: pose::TAG_SIZE,
             ignored_tags: config.ignored_tags.clone(),
@@ -178,7 +178,7 @@ mod tests {
             if rotated { (180, 639, 399, -0.006, 0.008) } else { (0, 640, 400, 0.006, -0.008) };
         let config = RobotConfig::parse(&format!(
             "[cameras.front]\nserial = \"front\"\nmount = {{ z = 0.6, roll = {roll} }}\n\
-             [cameras.front.calibrations.1280x800]\nfx = 700\nfy = 700\ncx = {cx}\ncy = {cy}\n\
+             [devices.front.calibrations.1280x800]\nfx = 700\nfy = 700\ncx = {cx}\ncy = {cy}\n\
              distortion = [-0.18, 0.04, {p1}, {p2}, 0.01]\n"
         ))
         .unwrap();

@@ -30,7 +30,7 @@ The preview SHALL warn when a camera's mode has no calibration.
 
 #### Scenario: New mode
 
-- **WHEN** a camera's `mode` resolution has no entry in `calibrations`
+- **WHEN** a camera's `mode` resolution has no entry in its device's `calibrations`
 - **THEN** the preview shows a warning for that camera
 
 ### Requirement: Schema for spot.toml

@@ -14,6 +14,8 @@ Calibrate each camera once per resolution, and again after changing its lens or 
    Spot captures a view each time the board has moved enough and shows part of the image that needs more views.
    Captured corners show as yellow dots, which turn green once their area has views at enough distances and tilts.
    Keep going until most dots are green, including near the image's edges and corners, where distortion is strongest.
+   At 80 views, Spot keeps the count steady and replaces older views when coverage improves.
+   If coverage stalls, tilt the board or change its distance in a yellow area.
 5. Choose **Solve**. This pauses capture.
    - **Calibration ready**: choose **Apply**.
    - **Calibration error is too high**: choose **Resume capture**, capture more sharp views, and solve again.

@@ -34,7 +34,7 @@ jobs:
       spot_release_created: ${{ steps.release.outputs.release_created }}
       spot_tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5.0.0
+      - uses: googleapis/release-please-action@v5.0.2
         id: release
         with:
           config-file: release-please-config.json
@@ -66,7 +66,7 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_ENV, `VSIX=spot-camera-preview-${version}.vsix\n`);
           NODE
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           cache: true
       - run: pnpm --filter spot-camera-preview... check
@@ -106,7 +106,7 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
       - run: ./gradlew build plainJavadocJar
       - name: Check Maven Central
         id: central
@@ -161,8 +161,9 @@ jobs:
           extra-conf: |
             keep-derivations = true
             keep-outputs = true
-            # Use the flake's binary cache.
             accept-flake-config = true
+            extra-substituters = https://nix.spot.frc581.com
+            extra-trusted-public-keys = nix.spot.frc581.com-1:mmw20K4h4s91M+Ukc1ZuOB2Su3L5AhfaSFDcU+TTQ4E=
             # Build a path if the cache lists it but no longer has its contents.
             fallback = true
       - name: Build offline installer
@@ -196,6 +197,8 @@ jobs:
           signing-key: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
       - name: Garbage collect the Nix cache
         run: |
+          # The published installer is already in R2; don't keep it on the sticky disk.
+          rm result /nix/var/nix/gcroots/spot-ci/installer
           df -h /nix
           sudo "$(command -v nix-store)" --gc
           df -h /nix

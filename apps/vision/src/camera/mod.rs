@@ -16,6 +16,9 @@ mod v4l2;
 pub struct Frame {
     pub jpeg: Vec<u8>,
     pub monotonic_us: i64,
+    /// The frame's share of the most its camera's USB stream carries per frame at this mode, if
+    /// known. Above 1, the camera can't send frames this large in time and corrupts them.
+    pub usb_load: Option<f64>,
 }
 
 /// A physical camera.

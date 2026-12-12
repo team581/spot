@@ -4,10 +4,11 @@ description: Assign a new camera, tune it, and set its mount.
 ---
 
 1. Plug the camera into the Jetson. For three or more Swyft cameras, [split them across USB ports](#wire-multiple-swyft-cameras).
-2. On the **Cameras** page, choose **Assign devices**, enter a camera name, and choose **Assign**.
+2. On **Cameras**, find the camera under **Unassigned cameras**. Choose **Preview** to check the feed, enter a camera name, and choose **Assign**.
    Names may use letters, digits, `-`, and `_`; they appear in NetworkTables topics.
 3. On the camera's page, set **Mode**, **Auto exposure**, **Exposure**, and **Gain** while watching the live view.
    Use manual exposure, as short as still detects tags at range, to limit motion blur.
+   Keep gain as low as still works: its noise makes frames larger, and [frames that outgrow the camera's USB bandwidth](../../explanation/usb-camera-bandwidth/#why-busy-scenes-can-drop-a-camera) make it drop out.
 4. [Calibrate the camera](../calibrate/) at the mode it will run in.
 5. [Copy the dashboard changes into `spot.toml`](../save-dashboard-changes/).
 6. In `spot.toml`, set the camera's `mount` from CAD or a tape measure, and set `required = true` if Spot shouldn't report `ready` without it.
@@ -29,17 +30,18 @@ For J19, use a USB-C data cable or a USB-C to USB-A data adapter with the Swyft 
 
 1. Run `lsusb -t` on the Jetson. All Swyfts should show `480M`. Only two should appear under the Microchip hub. J7 cameras should appear under the Renesas controller (`xhci_hcd`). The J19 camera should appear directly under the Jetson's `tegra-xusb` root hub, on a different root port from the Microchip hub.
 2. Stream all cameras together at the intended settings with tags in view. On **System** → **Cameras**, check that **Capture FPS** reaches the target, **FPS** keeps up, and **Dropped frames** don't steadily increase.
-3. If a stream won't start, check `sudo journalctl -k -b` for `Not enough bandwidth`. See [why cameras share USB bandwidth](../../explanation/usb-camera-bandwidth/) for alternatives.
+3. Point each camera at the busiest scene it will see, such as a full field, and check its page for a warning that frames need most of its USB bandwidth. If one appears, lower its gain or exposure, or use a smaller mode. See [why busy scenes can drop a camera](../../explanation/usb-camera-bandwidth/#why-busy-scenes-can-drop-a-camera).
+4. If a stream won't start, check `sudo journalctl -k -b` for `Not enough bandwidth`. See [why cameras share USB bandwidth](../../explanation/usb-camera-bandwidth/) for alternatives.
 
 ## Cameras with the same serial
 
 Some cameras ship with identical serial numbers.
-Spot then also matches them by USB port, and the **Devices** page fills in `port` for you.
+Spot then also matches them by USB port, and the dashboard fills in `port` for you.
 Keep those cameras in the same Jetson ports, or give them unique serials.
 
 To give a Swyft USB camera a unique serial:
 
-1. On the **Devices** page, choose **Set serial** next to the camera's serial.
+1. On **Cameras**, choose **Assign devices**, then **Set serial** next to the camera's serial.
 2. Enter the new serial, using letters and digits, and choose **Write**.
 3. Replug the camera.
 4. Assign the camera again.

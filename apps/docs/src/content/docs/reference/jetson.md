@@ -48,6 +48,7 @@ The DIP switch next to it sets what the port connects to:
 | -------------------- | --------------------------------------------------------------------------------- |
 | Hostname             | `spot.local` (mDNS)                                                               |
 | Maintenance address  | `10.5.81.11/24`, always present                                                   |
+| Link-local addresses | IPv4 `169.254.x.y` and IPv6 `fe80::…`, always present                             |
 | Other addresses      | DHCP by default; set on the **Network** page                                      |
 | NetworkTables server | `10.TE.AM.2` from the team number (default 581), unless overridden on **Network** |
 

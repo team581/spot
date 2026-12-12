@@ -21,7 +21,7 @@ builders = ssh-ng://builder@linux-builder aarch64-linux /etc/nix/builder_ed25519
 builders-use-substitutes = true
 EOF
 fi
-# Nix ignores the flake's binary cache for users it doesn't trust, so add it for everyone.
+# Configure the Spot binary cache in the daemon's system config.
 if ! grep -q 'nix.spot.frc581.com' "$conf"; then
   sudo tee -a "$conf" >/dev/null <<'EOF'
 extra-substituters = https://nix.spot.frc581.com

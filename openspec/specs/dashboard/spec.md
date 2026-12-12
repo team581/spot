@@ -9,6 +9,7 @@ The web dashboard served by Spot, which covers everything needed to bring up, tu
 ### Requirement: Complete bring-up
 
 The dashboard SHALL cover camera assignment, tuning, calibration, mount checks, config, network settings, system health, recording review, and docs, so bring-up needs no other tools.
+The dashboard SHALL opt out of browser and supported password manager autofill for camera names and serials, network settings, calibration board dimensions, and the TOML paste field.
 
 #### Scenario: New robot
 
@@ -18,6 +19,18 @@ The dashboard SHALL cover camera assignment, tuning, calibration, mount checks, 
 ### Requirement: Camera views
 
 The dashboard SHALL show a camera grid with tag overlays, and a 3D field view showing field tags, each camera's robot estimate, the camera on that robot, lines to its tags, and the camera's latest image in front of it, undistorted and placed with its calibration or, without one, the intrinsics Spot assumes for uncalibrated cameras.
+Live and replay camera images SHALL outline detected tags with a two-pixel stroke outside the detected edges, regardless of display scale.
+
+#### Scenario: Camera mounted sideways or upside down
+
+- **WHEN** the mount roll is 90°, 180°, 270°, or an equivalent angle
+- **THEN** the camera grid, camera detail, and replay previews rotate the image and tag outlines clockwise by that angle while keeping tag IDs upright
+- **AND** sideways previews swap width and height to show the full frame
+
+#### Scenario: Other mount angles
+
+- **WHEN** the mount roll is not a multiple of 90°
+- **THEN** the previews show the original orientation
 
 #### Scenario: Checking a mount
 
@@ -29,6 +42,13 @@ The dashboard SHALL show a camera grid with tag overlays, and a 3D field view sh
 - **WHEN** a camera is streaming
 - **THEN** the field view shows its image in its view frustum, live or in a replay
 
+#### Scenario: Connecting an unassigned camera
+
+- **WHEN** Spot discovers a connected camera without an assignment
+- **THEN** Cameras lists it above the configured feeds with preview and assignment controls
+- **AND** System lists it as Unassigned without reporting stream metrics
+- **AND** both lists update without a reload when it disconnects or is assigned
+
 #### Scenario: Previewing an unassigned camera
 
 - **WHEN** a user selects **Preview** for a connected, unassigned device on the Cameras page
@@ -38,11 +58,28 @@ The dashboard SHALL show a camera grid with tag overlays, and a 3D field view sh
 ### Requirement: Camera tuning
 
 The dashboard SHALL let users assign connected devices to camera names, and set each camera's mode, exposure, and gain while watching its live view and detections table.
+The camera name field SHALL suggest names from the camera configuration.
+For supported exposure and gain controls, the dashboard SHALL offer both a slider and an exact number field that respects the camera's range and step.
 
 #### Scenario: Adding a camera
 
 - **WHEN** a user assigns a newly plugged-in device to a name and adjusts its exposure
 - **THEN** both changes are saved as overrides
+
+#### Scenario: Fixing swapped cameras
+
+- **WHEN** devices are assigned to `left` and `right` backwards, and a user assigns the `left` device to `right`
+- **THEN** the two names trade devices in one save, and each keeps its other settings
+
+#### Scenario: Assigning a device to a new name
+
+- **WHEN** a user assigns an assigned device to a name the config doesn't have
+- **THEN** its camera is renamed, keeping its settings
+
+#### Scenario: Entering an exact camera setting
+
+- **WHEN** a user changes an exposure or gain value by typing and presses Enter or leaves the field
+- **THEN** a valid value is saved as an override, and an invalid value is flagged without changing the setting
 
 ### Requirement: Setting SWYFT camera serials
 
@@ -65,7 +102,7 @@ The Config page SHALL list overrides next to robot code's values, offer the merg
 ### Requirement: Network and system pages
 
 The dashboard SHALL let users change team number, DHCP or static addressing, and the NT server override, and SHALL show CPU, GPU, temperature, and per-camera FPS.
-Every page SHALL show the release version of stable release builds, or for other builds the Git commit Spot was built from, and that commit's date, and SHALL mark builds with uncommitted changes.
+Every page SHALL show the release version of stable release builds, or for other builds the Git commit Spot was built from, and that commit's date, and SHALL mark builds with uncommitted changes, except while the sidebar is collapsed.
 
 #### Scenario: Checking what's deployed
 
@@ -97,7 +134,7 @@ The dashboard SHALL embed the Astro docs site.
 
 ### Requirement: Overrides warning
 
-The dashboard SHALL warn while any overrides are active.
+The dashboard SHALL warn on every dashboard page while any overrides are active. The embedded docs pane shows only the docs.
 
 #### Scenario: Unsaved tuning
 

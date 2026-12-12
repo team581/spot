@@ -2,13 +2,34 @@ packages:
   - apps/*
   - packages/*
 
+minimumReleaseAgeExclude:
+  - '@team581/*'
+
 # VSIX packaging does not sign extensions; skip the optional signing binary setup.
 allowBuilds:
+  # Astryx postinstall scripts only suggest running `astryx init`.
+  '@astryxdesign/cli': false
+  '@astryxdesign/core': false
+  esbuild: true
   '@vscode/vsce-sign': false
   # Buf's platform binary works without its postinstall validation.
   '@bufbuild/buf': false
+
+# Astryx's types import from `react`, which only resolves to types when @types/react is linked beside it.
+packageExtensions:
+  '@astryxdesign/core':
+    peerDependencies:
+      '@types/react': '*'
 
 # Vite+ aliases Vite to its versioned core package.
 peerDependencyRules:
   allowedVersions:
     vite: '*'
+
+permissions:
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/router-plugin':
+    skills: false
+  '@team581/astryx-theme':
+    skills: true

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::apriltag::Tag;
 use crate::calibration::View;
@@ -47,6 +47,7 @@ pub struct Counters {
 struct Shared {
     name: Arc<str>,
     target: Mutex<Target>,
+    capture_wake: Condvar,
     processing: Mutex<Arc<Processing>>,
     slot: Mutex<Option<Frame>>,
     wake: Condvar,
@@ -55,7 +56,14 @@ struct Shared {
     /// `Ok(true)` while streaming; the last capture error otherwise.
     capture: Mutex<Result<bool, String>>,
     process_error: Mutex<Option<String>>,
+    /// When the latest frame needing at least `USB_WARNING` of its USB stream arrived, and its share.
+    usb_heavy: Mutex<Option<(Instant, f64)>>,
 }
+
+/// Share of a camera's USB stream a frame can need before Spot warns.
+const USB_WARNING: f64 = 0.9;
+/// How long the warning lasts after the latest frame that needed it.
+const USB_WARNING_FOR: Duration = Duration::from_secs(10);
 
 /// A running camera. Dropping it stops its threads.
 pub struct Camera(Arc<Shared>);
@@ -65,6 +73,7 @@ impl Camera {
         let shared = Arc::new(Shared {
             name: name.into(),
             target: Mutex::new(target),
+            capture_wake: Condvar::new(),
             processing: Mutex::new(Arc::new(processing)),
             slot: Mutex::new(None),
             wake: Condvar::new(),
@@ -72,6 +81,7 @@ impl Camera {
             counters: Counters::default(),
             capture: Mutex::new(Ok(false)),
             process_error: Mutex::new(None),
+            usb_heavy: Mutex::new(None),
         });
         let capture = shared.clone();
         std::thread::Builder::new()
@@ -89,6 +99,7 @@ impl Camera {
     pub fn configure(&self, target: Target, processing: Processing) {
         *self.0.target.lock().unwrap() = target;
         *self.0.processing.lock().unwrap() = Arc::new(processing);
+        self.0.capture_wake.notify_all();
     }
 
     pub fn counters(&self) -> &Counters {
@@ -109,14 +120,45 @@ impl Camera {
         if let Err(error) = &*self.0.capture.lock().unwrap() {
             return Some(error.clone());
         }
-        self.0.process_error.lock().unwrap().clone()
+        let error = self.0.process_error.lock().unwrap().clone();
+        let heavy = *self.0.usb_heavy.lock().unwrap();
+        let warning = heavy.filter(|(at, _)| at.elapsed() < USB_WARNING_FOR).map(|(_, load)| {
+            format!(
+                "Frames need {:.0}% of the camera's USB bandwidth, and busier scenes can corrupt them. Lower gain or exposure, or use a smaller mode",
+                load * 100.0
+            )
+        });
+        match (error, warning) {
+            (Some(error), Some(warning)) => Some(format!("{error}. {warning}")),
+            (error, warning) => error.or(warning),
+        }
     }
 }
 
 impl Drop for Camera {
     fn drop(&mut self) {
-        self.0.stop.store(true, Ordering::Relaxed);
-        self.0.wake.notify_all();
+        {
+            let _slot = self.0.slot.lock().unwrap();
+            self.0.stop.store(true, Ordering::Relaxed);
+            self.0.wake.notify_all();
+        }
+        let _target = self.0.target.lock().unwrap();
+        self.0.capture_wake.notify_all();
+    }
+}
+
+fn wait_backoff(shared: &Shared, backoff: &mut Duration, prev: &Target) {
+    let target = shared.target.lock().unwrap();
+    let changed = |t: &Target| t.device != prev.device || t.mode != prev.mode;
+    if shared.stop.load(Ordering::Relaxed) || changed(&target) {
+        *backoff = Duration::from_millis(250);
+        return;
+    }
+    let (target, _) = shared.capture_wake.wait_timeout(target, *backoff).unwrap();
+    if changed(&target) {
+        *backoff = Duration::from_millis(250);
+    } else {
+        *backoff = (*backoff * 2).min(Duration::from_secs(5));
     }
 }
 
@@ -125,8 +167,13 @@ fn capture_loop(shared: &Shared) {
     while !shared.stop.load(Ordering::Relaxed) {
         let target = shared.target.lock().unwrap().clone();
         let Some(device) = &target.device else {
+            backoff = Duration::from_millis(250);
             *shared.capture.lock().unwrap() = Ok(false);
-            std::thread::sleep(Duration::from_millis(250));
+            let guard = shared.target.lock().unwrap();
+            if !shared.stop.load(Ordering::Relaxed) && guard.device.is_none() {
+                let _ =
+                    shared.capture_wake.wait_timeout(guard, Duration::from_millis(250)).unwrap();
+            }
             continue;
         };
         let mut source = match camera::open(device, target.mode, &target.controls) {
@@ -134,32 +181,41 @@ fn capture_loop(shared: &Shared) {
             Err(error) => {
                 tracing::warn!(camera = %shared.name, %error, "could not open camera");
                 *shared.capture.lock().unwrap() = Err(format!("{error:#}"));
-                std::thread::sleep(backoff);
-                backoff = (backoff * 2).min(Duration::from_secs(5));
+                wait_backoff(shared, &mut backoff, &target);
                 continue;
             }
         };
         tracing::info!(camera = %shared.name, device = device.path, mode = %target.mode, "streaming");
-        backoff = Duration::from_millis(250);
         let mut controls = target.controls.clone();
         let result = loop {
             if shared.stop.load(Ordering::Relaxed) {
                 return;
             }
-            {
+            let updated_controls = {
                 let current = shared.target.lock().unwrap();
                 if current.device != target.device || current.mode != target.mode {
                     break Ok(());
                 }
-                if current.controls != controls {
+                (current.controls != controls).then(|| {
                     controls = current.controls.clone();
-                    if let Err(error) = source.apply(&controls) {
-                        tracing::warn!(camera = %shared.name, %error, "could not set controls");
-                    }
-                }
+                    controls.clone()
+                })
+            };
+            if let Some(controls) = updated_controls
+                && let Err(error) = source.apply(&controls)
+            {
+                tracing::warn!(camera = %shared.name, %error, "could not set controls");
             }
             match source.next() {
                 Ok(frame) => {
+                    if let Some(load) = frame.usb_load.filter(|&load| load >= USB_WARNING) {
+                        let mut heavy = shared.usb_heavy.lock().unwrap();
+                        if heavy.is_none_or(|(at, _)| at.elapsed() >= USB_WARNING_FOR) {
+                            tracing::warn!(camera = %shared.name, load = format!("{:.0}%", load * 100.0), "frames near USB bandwidth limit");
+                        }
+                        *heavy = Some((Instant::now(), load));
+                    }
+                    backoff = Duration::from_millis(250);
                     *shared.capture.lock().unwrap() = Ok(true);
                     shared.counters.captured.fetch_add(1, Ordering::Relaxed);
                     if shared.slot.lock().unwrap().replace(frame).is_some() {
@@ -173,10 +229,14 @@ fn capture_loop(shared: &Shared) {
         // Close the device before reporting idle, so nothing else touches it while it's open.
         drop(source);
         match result {
-            Ok(()) => *shared.capture.lock().unwrap() = Ok(false),
+            Ok(()) => {
+                backoff = Duration::from_millis(250);
+                *shared.capture.lock().unwrap() = Ok(false);
+            }
             Err(error) => {
                 tracing::warn!(camera = %shared.name, %error, "capture stopped");
                 *shared.capture.lock().unwrap() = Err(format!("{error:#}"));
+                wait_backoff(shared, &mut backoff, &target);
             }
         }
     }

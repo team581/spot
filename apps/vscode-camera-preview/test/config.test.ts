@@ -12,14 +12,15 @@ required = true
 mode = "640x480@30"
 controls = { auto_exposure = "manual", exposure_time_absolute = 50, gain = 10 }
 mount = { x = 0.3, y = -0.1, z = 0.25, pitch = -15 }
-[cameras.front.calibrations.1280x800]
+[cameras.back]
+serial = "ABC123"
+port = "usb1"
+[devices.ABC123.calibrations.1280x800]
 fx = 900.0
 fy = 900.0
 cx = 640.0
 cy = 400.0
 distortion = [0, 0, 0, 0, 0]
-[cameras.back]
-port = "usb1"
 `);
 	assert.deepEqual(
 		cameras.map((c) => c.name),

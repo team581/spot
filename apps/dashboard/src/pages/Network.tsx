@@ -1,13 +1,15 @@
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { FormLayout } from '@astryxdesign/core/FormLayout';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Selector } from '@astryxdesign/core/Selector';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { z } from 'zod';
 import type { AddressMode, NetworkStatus, Settings } from '../api';
 import { $api, queryClient, useNetwork, useSaveSettings, useSettings } from '../queries';
-import { DataList, ErrorText, PageTitle, Panel } from '../components/common';
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { DataList, ErrorText, Page, Panel } from '../components/common';
 
 const settingsSchema = z.object({
 	team: z
@@ -33,63 +35,60 @@ function SettingsForm({ settings }: { settings: Settings }) {
 	});
 	return (
 		<form
+			aria-label="Robot settings"
 			onSubmit={(e) => {
 				e.preventDefault();
 				void form.handleSubmit();
 			}}
 		>
-			<FieldGroup>
+			<FormLayout>
 				<form.Field name="team">
 					{(field) => {
 						const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
 						return (
-							<Field data-invalid={isInvalid}>
-								<FieldLabel htmlFor={field.name}>Team number</FieldLabel>
-								<Input
-									id={field.name}
-									name={field.name}
-									inputMode="numeric"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(e) => {
-										field.handleChange(e.target.value);
-									}}
-									aria-invalid={isInvalid}
-								/>
-								{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
-							</Field>
+							<TextInput
+								label="Team number"
+								htmlName={field.name}
+								autoComplete="off"
+								data-1p-ignore
+								data-bwignore="true"
+								data-lpignore="true"
+								inputMode="numeric"
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={field.handleChange}
+								status={isInvalid ? { type: 'error', message: field.state.meta.errors[0]?.message } : undefined}
+							/>
 						);
 					}}
 				</form.Field>
 				<form.Field name="server">
-					{(field) => {
-						const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
-						return (
-							<Field data-invalid={isInvalid}>
-								<FieldLabel htmlFor={field.name}>NetworkTables server</FieldLabel>
-								<Input
-									id={field.name}
-									name={field.name}
-									placeholder="Robot address from the team number"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(e) => {
-										field.handleChange(e.target.value);
-									}}
-									aria-invalid={isInvalid}
-								/>
-								{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
-							</Field>
-						);
-					}}
+					{(field) => (
+						<TextInput
+							label="NetworkTables server"
+							htmlName={field.name}
+							autoComplete="off"
+							data-1p-ignore
+							data-bwignore="true"
+							data-lpignore="true"
+							placeholder="Robot address from the team number"
+							value={field.state.value}
+							onBlur={field.handleBlur}
+							onChange={field.handleChange}
+						/>
+					)}
 				</form.Field>
-				<Field orientation="horizontal">
-					<Button type="submit" disabled={save.isPending}>
-						Save
-					</Button>
+				<HStack vAlign="center" gap={2} wrap="wrap">
+					<Button
+						label="Save"
+						variant="primary"
+						type="submit"
+						isDisabled={save.isPending}
+						tooltip={save.isPending ? 'Wait for the current save to finish.' : undefined}
+					/>
 					<ErrorText error={save.error} />
-				</Field>
-			</FieldGroup>
+				</HStack>
+			</FormLayout>
 		</form>
 	);
 }
@@ -119,33 +118,30 @@ function EthernetForm({
 	const mode = useSelector(form.store, (state) => state.values.mode);
 	return (
 		<form
+			aria-label="Ethernet settings"
 			onSubmit={(e) => {
 				e.preventDefault();
 				void form.handleSubmit();
 			}}
 		>
-			<FieldGroup>
+			<FormLayout>
 				<form.Field name="mode">
 					{(field) => (
-						<Field>
-							<FieldLabel htmlFor={field.name}>Addressing</FieldLabel>
-							<NativeSelect
-								id={field.name}
-								name={field.name}
-								className="w-full"
-								value={field.state.value}
-								onBlur={field.handleBlur}
-								onChange={(e) => {
-									const { value } = e.target;
-									if (value === 'automatic' || value === 'static') {
-										field.handleChange(value);
-									}
-								}}
-							>
-								<NativeSelectOption value="automatic">Automatic (DHCP)</NativeSelectOption>
-								<NativeSelectOption value="static">Static</NativeSelectOption>
-							</NativeSelect>
-						</Field>
+						<Selector
+							label="Addressing"
+							htmlName={field.name}
+							width="100%"
+							options={[
+								{ value: 'automatic', label: 'Automatic (DHCP)' },
+								{ value: 'static', label: 'Static' },
+							]}
+							value={field.state.value}
+							onChange={(value) => {
+								if (value === 'automatic' || value === 'static') {
+									field.handleChange(value);
+								}
+							}}
+						/>
 					)}
 				</form.Field>
 				{mode === 'static' ? (
@@ -153,29 +149,27 @@ function EthernetForm({
 						{(field) => {
 							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
 							return (
-								<Field data-invalid={isInvalid}>
-									<FieldLabel htmlFor={field.name}>Static address</FieldLabel>
-									<Input
-										id={field.name}
-										name={field.name}
-										placeholder="10.5.81.12"
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={(e) => {
-											field.handleChange(e.target.value);
-										}}
-										aria-invalid={isInvalid}
-									/>
-									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
-								</Field>
+								<TextInput
+									label="Static address"
+									htmlName={field.name}
+									autoComplete="off"
+									data-1p-ignore
+									data-bwignore="true"
+									data-lpignore="true"
+									placeholder="10.5.81.12"
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={field.handleChange}
+									status={isInvalid ? { type: 'error', message: field.state.meta.errors[0]?.message } : undefined}
+								/>
 							);
 						}}
 					</form.Field>
 				) : null}
-				<Field orientation="horizontal">
-					<Button type="submit">Try change</Button>
-				</Field>
-			</FieldGroup>
+				<HStack vAlign="center" gap={2} wrap="wrap">
+					<Button label="Try change" variant="primary" type="submit" />
+				</HStack>
+			</FormLayout>
 		</form>
 	);
 }
@@ -203,34 +197,30 @@ function Ethernet() {
 				}}
 			/>
 			{pending ? (
-				<Alert>
-					<AlertTitle>
-						Trying {pending.mode === 'static' ? `static ${pending.address}` : 'automatic addressing'}
-					</AlertTitle>
-					<AlertDescription>
-						Rolls back in {pending.remaining_s} s unless confirmed. If this page stops responding, reconnect at{' '}
-						{network.maintenance_address}.
-					</AlertDescription>
-					<AlertAction className="flex gap-2">
+				<Banner
+					status="info"
+					title={`Trying ${pending.mode === 'static' ? `static ${pending.address}` : 'automatic addressing'}`}
+					description={`Rolls back in ${pending.remaining_s} s unless confirmed. If this page stops responding, reconnect at ${network.maintenance_address}.`}
+					collapsible={false}
+				>
+					<HStack vAlign="center" gap={2} wrap="wrap">
 						<Button
+							label="Confirm"
+							variant="primary"
 							size="sm"
 							onClick={() => {
 								confirm.mutate({});
 							}}
-						>
-							Confirm
-						</Button>
+						/>
 						<Button
+							label="Revert"
 							size="sm"
-							variant="outline"
 							onClick={() => {
 								revert.mutate({});
 							}}
-						>
-							Revert
-						</Button>
-					</AlertAction>
-				</Alert>
+						/>
+					</HStack>
+				</Banner>
 			) : (
 				<EthernetForm
 					key={network.mode + network.address}
@@ -248,15 +238,14 @@ function Ethernet() {
 export default function Network() {
 	const { data: settings, error } = useSettings();
 	return (
-		<>
-			<PageTitle>Network</PageTitle>
-			<div className="grid max-w-5xl gap-6 lg:grid-cols-2">
+		<Page title="Network">
+			<Grid columns={{ minWidth: 280, max: 2 }} gap={6} align="start">
 				<Panel title="Robot">
 					<ErrorText error={error} />
 					{settings ? <SettingsForm key={JSON.stringify(settings)} settings={settings} /> : null}
 				</Panel>
 				<Ethernet />
-			</div>
-		</>
+			</Grid>
+		</Page>
 	);
 }

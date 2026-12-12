@@ -224,8 +224,7 @@ pub fn candidates(level: &Level, mask: &[u32], scratch: &mut Scratch, out: &mut 
         s.points.push(Vec2::new((row.2 - 1) as f32, row.0 as f32));
         let blob = s.blobs[root as usize];
         let centroid = Vec2::new(sx, sy) * (1.0 / blob.count as f32);
-        let q = rough_quad(&s.points, centroid, blob.count as f32);
-        if let Ok(quad) = q {
+        if let Some(quad) = rough_quad(&s.points, centroid, blob.count as f32) {
             out.push(Candidate {
                 corners: quad.map(|p| level.pixel(p.x, p.y)),
                 step: level.step,
@@ -236,20 +235,15 @@ pub fn candidates(level: &Level, mask: &[u32], scratch: &mut Scratch, out: &mut 
 }
 
 /// Corners of a blob's outline from its extreme points, if the blob is shaped like a tag.
-fn rough_quad(points: &[Vec2], centroid: Vec2, count: f32) -> Result<[Vec2; 4], String> {
+fn rough_quad(points: &[Vec2], centroid: Vec2, count: f32) -> Option<[Vec2; 4]> {
     let distance = |p: &Vec2, from: Vec2| (*p - from).dot(*p - from);
     // The point farthest from the centroid is a corner, and the opposite corner is near its
     // reflection through the centroid. (Under steep perspective a side can be longer than a
     // diagonal, so the point farthest from a corner may be its neighbour.)
-    let a = *points
-        .iter()
-        .max_by(|p, q| distance(p, centroid).total_cmp(&distance(q, centroid)))
-        .ok_or("empty")?;
+    let a =
+        *points.iter().max_by(|p, q| distance(p, centroid).total_cmp(&distance(q, centroid)))?;
     let mirror = centroid * 2.0 - a;
-    let c = *points
-        .iter()
-        .min_by(|p, q| distance(p, mirror).total_cmp(&distance(q, mirror)))
-        .ok_or("empty")?;
+    let c = *points.iter().min_by(|p, q| distance(p, mirror).total_cmp(&distance(q, mirror)))?;
     let axis = c - a;
     let (mut b, mut d) = (a, a);
     let (mut b_dist, mut d_dist) = (0.0f32, 0.0f32);
@@ -264,8 +258,11 @@ fn rough_quad(points: &[Vec2], centroid: Vec2, count: f32) -> Result<[Vec2; 4], 
     }
     let diagonal = axis.length();
     // Both other corners must lie well off the diagonal.
-    if b_dist < 0.15 * diagonal * diagonal || -d_dist < 0.15 * diagonal * diagonal {
-        return Err(format!("diagonal {} {}", b_dist / diagonal, d_dist / diagonal));
+    if diagonal <= 0.0
+        || b_dist < 0.15 * diagonal * diagonal
+        || -d_dist < 0.15 * diagonal * diagonal
+    {
+        return None;
     }
     // a, b, c, d run counterclockwise or clockwise; make them clockwise (y down).
     let mut quad = [a, b, c, d];
@@ -280,23 +277,25 @@ fn rough_quad(points: &[Vec2], centroid: Vec2, count: f32) -> Result<[Vec2; 4], 
             // Clockwise, the outside of prev -> next is where the cross product is negative.
             quad[i] = *points
                 .iter()
-                .min_by(|p, q| across.cross(**p - prev).total_cmp(&across.cross(**q - prev)))
-                .ok_or("empty")?;
+                .min_by(|p, q| across.cross(**p - prev).total_cmp(&across.cross(**q - prev)))?;
         }
     }
     let area = 0.5 * (0..4).map(|i| quad[i].cross(quad[(i + 1) % 4])).sum::<f32>();
     // Sample centres sit half a sample inside the outline.
     let area = area.abs() + diagonal;
+    if area <= 0.0 {
+        return None;
+    }
     // The border alone is 28 of 64 cells. A faint tag on a bright background can read dark
     // throughout, margin included.
     let fill = count / area;
     if !(0.25..=1.2).contains(&fill) {
-        return Err(format!("fill {fill}"));
+        return None;
     }
     let sides = (0..4).map(|i| (quad[(i + 1) % 4] - quad[i]).length());
     let (lo, hi) = sides.fold((f32::MAX, 0f32), |(lo, hi), s| (lo.min(s), hi.max(s)));
-    if lo < 0.25 * hi {
-        return Err(format!("sides {lo} {hi}"));
+    if lo <= 0.0 || lo < 0.25 * hi {
+        return None;
     }
     // A tag's outline stays near its quad; curved shapes such as letters bulge past it.
     let tolerance = (0.1 * (lo + hi) / 2.0).max(1.5);
@@ -306,9 +305,20 @@ fn rough_quad(points: &[Vec2], centroid: Vec2, count: f32) -> Result<[Vec2; 4], 
     });
     let outside =
         points.iter().filter(|&&p| (0..4).any(|i| normals[i].dot(p - quad[i]) > tolerance)).count();
-    if outside * 20 <= points.len() {
-        Ok(quad)
-    } else {
-        Err(format!("bulge {outside}/{}", points.len()))
+    (outside * 20 <= points.len()).then_some(quad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rough_quad_rejects_degenerate_blobs_without_div_by_zero() {
+        assert!(rough_quad(&[], Vec2::default(), 0.0).is_none());
+        let collapsed = [Vec2::new(3.0, 4.0); 4];
+        assert!(rough_quad(&collapsed, Vec2::new(3.0, 4.0), 4.0).is_none());
+        let collinear =
+            [Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(2.0, 0.0)];
+        assert!(rough_quad(&collinear, Vec2::new(4.25, 0.0), 4.0).is_none());
     }
 }

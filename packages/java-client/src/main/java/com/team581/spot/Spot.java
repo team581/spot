@@ -9,6 +9,7 @@ import edu.wpi.first.networktables.StringSubscriber;
 import edu.wpi.first.networktables.StructSubscriber;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /** NetworkTables client for Spot. */
@@ -38,15 +39,19 @@ public final class Spot implements AutoCloseable {
    * @param fieldLayout The field's AprilTag layout.
    */
   public Spot(NetworkTableInstance nt, String config, AprilTagFieldLayout fieldLayout) {
-    this.nt = nt;
+    this.nt = Objects.requireNonNull(nt, "nt");
+    Objects.requireNonNull(config, "config");
+    Objects.requireNonNull(fieldLayout, "fieldLayout");
+    String layoutJson;
+    try {
+      layoutJson = new ObjectMapper().writeValueAsString(fieldLayout);
+    } catch (JsonProcessingException e) {
+      throw new IllegalArgumentException("Failed to serialize AprilTag field layout", e);
+    }
     this.config = nt.getStringTopic("/Spot/inputs/config").publish();
     this.config.set(config);
     this.fieldLayout = nt.getStringTopic("/Spot/inputs/fieldLayout").publish();
-    try {
-      this.fieldLayout.set(new ObjectMapper().writeValueAsString(fieldLayout));
-    } catch (JsonProcessingException e) {
-      // Spot reports the missing layout in its status and error.
-    }
+    this.fieldLayout.set(layoutJson);
     status = nt.getStructTopic("/Spot/outputs/status", SpotStatus.struct).subscribe(null);
     error = nt.getStringTopic("/Spot/outputs/error").subscribe("");
   }
@@ -57,6 +62,10 @@ public final class Spot implements AutoCloseable {
    * @param name The camera's name from the Spot config.
    */
   public SpotCamera camera(String name) {
+    Objects.requireNonNull(name, "name");
+    if (name.isEmpty()) {
+      throw new IllegalArgumentException("Camera name must not be empty");
+    }
     return cameras.computeIfAbsent(name, n -> new SpotCamera(nt, n));
   }
 
@@ -77,5 +86,6 @@ public final class Spot implements AutoCloseable {
     status.close();
     error.close();
     cameras.values().forEach(SpotCamera::close);
+    cameras.clear();
   }
 }

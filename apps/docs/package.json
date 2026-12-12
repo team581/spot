@@ -7,7 +7,7 @@
 		"check": "astro sync && tsc --noEmit --runExternalCode",
 		"build": "pnpm check && NODE_ENV=production astro build",
 		"build:jetson": "DOCS_TARGET=jetson NODE_ENV=production astro build",
-		"generate:schema": "cargo run -q --manifest-path ../vision/Cargo.toml -- config-schema > public/spot-config.schema.json && oxfmt public/spot-config.schema.json",
+		"generate:schema": "tmp=$(mktemp -d public/.schema.XXXXXX) && trap 'rm -rf \"$tmp\"' EXIT && cargo run -q --manifest-path ../vision/Cargo.toml -- config-schema > \"$tmp/spot-config.schema.json\" && oxfmt \"$tmp/spot-config.schema.json\" && mv \"$tmp/spot-config.schema.json\" public/spot-config.schema.json",
 		"preview": "astro preview --host 127.0.0.1 --port 5814",
 		"format": "oxfmt --check",
 		"format:fix": "oxfmt",
@@ -21,12 +21,12 @@
 		"@astrojs/mdx": "8.1.6",
 		"@astrojs/starlight": "0.43.2",
 		"@team581/starlight-theme": "1.1.0",
-		"astro": "7.4.13",
+		"astro": "7.4.14",
 		"pele": "1.13.0"
 	},
 	"devDependencies": {
 		"@astrojs/ts-content-mapper": "0.2.0",
 		"parse5": "8.1.1",
-		"typescript": "7.1.0-dev.20261126.1"
+		"typescript": "7.1.0-dev.20261202.1"
 	}
 }

@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite-plus';
 import react from '@vitejs/plugin-react';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
-import tailwindcss from '@tailwindcss/vite';
+import { astryxStylex } from '@astryxdesign/build/vite';
 import { fileURLToPath } from 'node:url';
 
 const backend = process.env.SPOT_BACKEND ?? 'http://127.0.0.1:5808';
@@ -9,7 +9,7 @@ const backend = process.env.SPOT_BACKEND ?? 'http://127.0.0.1:5808';
 const foxglove = Object.assign(new URL(backend), { port: '5801', protocol: 'ws:' }).origin;
 export default defineConfig({
 	build: { assetsInlineLimit: 0, emptyOutDir: true, outDir: '../../dist/dashboard' },
-	plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()],
+	plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), astryxStylex(), react()],
 	resolve: { alias: { '@': fileURLToPath(new URL('src', import.meta.url)) } },
 	server: {
 		host: '127.0.0.1',

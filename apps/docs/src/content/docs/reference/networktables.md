@@ -62,10 +62,10 @@ Cameras that aren't `required` don't affect `state`.
 | `fps`            | `double` | Frames processed per second.                          |
 | `dropped_frames` | `uint32` | Frames dropped because detection fell behind capture. |
 
-| Value | Name               | Meaning                                                            |
-| ----- | ------------------ | ------------------------------------------------------------------ |
-| 0     | `streaming`        | Running normally.                                                  |
-| 1     | `disconnected`     | No device matches the camera's `serial` and `port`.                |
-| 2     | `duplicate_serial` | Several devices match its `serial` and no `port` tells them apart. |
-| 3     | `uncalibrated`     | No calibration for its mode's resolution.                          |
-| 4     | `falling_behind`   | Detection can't keep up with capture, so frames are dropped.       |
+| Value | Name               | Meaning                                                                  |
+| ----- | ------------------ | ------------------------------------------------------------------------ |
+| 0     | `streaming`        | Running normally.                                                        |
+| 1     | `disconnected`     | No device matches its `serial` and `port`, or the match sends no frames. |
+| 2     | `duplicate_serial` | Several devices match its `serial` and no `port` tells them apart.       |
+| 3     | `uncalibrated`     | No calibration for its mode's resolution.                                |
+| 4     | `falling_behind`   | Detection can't keep up with capture, so frames are dropped.             |

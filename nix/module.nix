@@ -44,6 +44,8 @@ in
     };
   };
   config = lib.mkIf cfg.enable {
+    # Return corrupt UVC frames flagged instead of dropping them, so Spot can say why a camera stopped.
+    boot.extraModprobeConfig = "options uvcvideo nodrop=1";
     users.groups.spot-vision = { };
     users.users.spot-vision = {
       isSystemUser = true;
@@ -62,11 +64,13 @@ in
     networking.firewall.allowedTCPPorts = cfg.ports ++ [ 5801 ];
     services.avahi = {
       enable = true;
-      hostName = "spot";
       openFirewall = true;
-      publish = {
-        enable = true;
-        addresses = true;
+      settings = {
+        server.host-name = "spot";
+        publish = {
+          disable-publishing = false;
+          publish-addresses = true;
+        };
       };
       extraServiceFiles.spot = ''
         <?xml version="1.0" standalone='no'?>
@@ -83,8 +87,7 @@ in
       # The Jetson multimedia libraries run lsmod.
       path = [ pkgs.kmod ];
       unitConfig = {
-        StartLimitIntervalSec = 60;
-        StartLimitBurst = 5;
+        StartLimitIntervalSec = 0;
       };
       serviceConfig = {
         Type = "notify";
@@ -107,7 +110,7 @@ in
           ]
           ++ lib.concatMap (port: [
             "--listen"
-            "0.0.0.0:${toString port}"
+            "[::]:${toString port}"
           ]) cfg.ports
           ++ lib.optional cfg.release "--release"
           ++ lib.optionals (cfg.revision != null) [
@@ -123,8 +126,10 @@ in
             (toString cfg.team)
           ]
         );
-        Restart = "on-failure";
-        RestartSec = 1;
+        Restart = "always";
+        RestartSec = "250ms";
+        RestartSteps = 3;
+        RestartMaxDelaySec = "2s";
         WatchdogSec = 15;
         NotifyAccess = "main";
         StateDirectory = "spot-vision";

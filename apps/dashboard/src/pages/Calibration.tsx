@@ -1,16 +1,27 @@
 import { useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { FormLayout } from '@astryxdesign/core/FormLayout';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack } from '@astryxdesign/core/HStack';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { z } from 'zod';
+import { calibrationsPath } from '../api';
 import type { Settings } from '../api';
-import { $api, queryClient, useEditOverrides, useSaveSettings, useSettings, useStatus } from '../queries';
+import { $api, queryClient, useConfig, useEditOverrides, useSaveSettings, useSettings, useStatus } from '../queries';
 import { useCharuco, useImage } from '../live';
-import { DataList, ErrorText, PageTitle, Panel } from '../components/common';
+import { DataList, ErrorText, Page, Panel } from '../components/common';
+import { MediaFrame } from '../components/MediaFrame';
 import { fmt } from '../format';
-import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { components } from '../api.gen';
+import { feed } from '../components/LiveView.stylex';
+import { styles } from './Calibration.stylex';
 
 type Board = components['schemas']['Board'];
 type Session = components['schemas']['CalibrationView'];
@@ -66,23 +77,22 @@ function BoardForm({ settings }: { settings: Settings }) {
 	) => (
 		<form.Field name={name}>
 			{(field) => {
-				const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
+				const error = field.state.meta.isTouched ? field.state.meta.errors[0]?.message : undefined;
 				return (
-					<Field data-invalid={isInvalid}>
-						<FieldLabel htmlFor={field.name}>{label}</FieldLabel>
-						<Input
-							id={field.name}
-							name={field.name}
-							inputMode={inputMode}
-							value={field.state.value}
-							onBlur={field.handleBlur}
-							onChange={(e) => {
-								field.handleChange(e.target.value);
-							}}
-							aria-invalid={isInvalid}
-						/>
-						{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
-					</Field>
+					<TextInput
+						label={label}
+						htmlName={field.name}
+						width="100%"
+						autoComplete="off"
+						data-1p-ignore
+						data-bwignore="true"
+						data-lpignore="true"
+						inputMode={inputMode}
+						value={field.state.value}
+						onBlur={field.handleBlur}
+						onChange={field.handleChange}
+						status={error ? { type: 'error', message: error } : undefined}
+					/>
 				);
 			}}
 		</form.Field>
@@ -94,65 +104,60 @@ function BoardForm({ settings }: { settings: Settings }) {
 				void form.handleSubmit();
 			}}
 		>
-			<FieldGroup>
-				<div className="grid grid-cols-2 gap-3">
-					{numberField('squares_x', 'Squares across', 'numeric')}
-					{numberField('squares_y', 'Squares down', 'numeric')}
-					{numberField('square_size', 'Square size (mm)', 'decimal')}
-					{numberField('marker_size', 'Marker size (mm)', 'decimal')}
-				</div>
-				<form.Field name="dictionary">
-					{(field) => (
-						<Field>
-							<FieldLabel htmlFor={field.name}>Dictionary</FieldLabel>
-							<NativeSelect
-								id={field.name}
-								name={field.name}
+			<VStack gap={4}>
+				<FormLayout>
+					<Grid columns={{ minWidth: 116, max: 2 }} gap={3}>
+						{numberField('squares_x', 'Squares across', 'numeric')}
+						{numberField('squares_y', 'Squares down', 'numeric')}
+						{numberField('square_size', 'Square size (mm)', 'decimal')}
+						{numberField('marker_size', 'Marker size (mm)', 'decimal')}
+					</Grid>
+					<form.Field name="dictionary">
+						{(field) => (
+							<Selector
+								label="Dictionary"
+								htmlName={field.name}
+								width="100%"
 								value={field.state.value}
-								onBlur={field.handleBlur}
-								onChange={(e) => {
-									const dictionary = dictionaries.find((d) => d === e.target.value);
+								options={dictionaries.map((d) => ({ value: d, label: d.toUpperCase() }))}
+								onChange={(value) => {
+									const dictionary = dictionaries.find((d) => d === value);
 									if (dictionary) {
 										field.handleChange(dictionary);
 									}
 								}}
-							>
-								{dictionaries.map((d) => (
-									<NativeSelectOption key={d} value={d}>
-										{d.toUpperCase()}
-									</NativeSelectOption>
-								))}
-							</NativeSelect>
-						</Field>
-					)}
-				</form.Field>
+							/>
+						)}
+					</form.Field>
+				</FormLayout>
 				{preview === undefined ? null : failedPreview.preview === preview ? (
 					<ErrorText error={failedPreview.error} />
 				) : (
-					<img
-						src={preview}
-						alt="Board preview"
-						className="w-full rounded-md bg-white p-2"
-						onError={async () => {
-							let error = "Couldn't load the board preview.";
-							try {
-								const response = await fetch(preview);
-								if (!response.ok) {
-									error = await response.text();
-								}
-							} catch {}
-							setFailedPreview({ preview, error });
-						}}
-					/>
+					<Card padding={2} xstyle={styles.boardPaper}>
+						<img
+							src={preview}
+							alt="Board preview"
+							onError={async () => {
+								let error = "Couldn't load the board preview.";
+								try {
+									const response = await fetch(preview);
+									if (!response.ok) {
+										error = await response.text();
+									}
+								} catch {}
+								setFailedPreview({ preview, error });
+							}}
+						/>
+					</Card>
 				)}
-				<p className="text-sm text-muted-foreground">
+				<Text as="p" color="secondary">
 					Enter your board's measured sizes, and check that the preview matches it before saving.
-				</p>
-				<Button type="submit" className="self-start" disabled={save.isPending}>
-					Save board
-				</Button>
+				</Text>
+				<HStack>
+					<Button type="submit" variant="primary" label="Save board" isDisabled={save.isPending} />
+				</HStack>
 				<ErrorText error={save.error} />
-			</FieldGroup>
+			</VStack>
 		</form>
 	);
 }
@@ -178,11 +183,17 @@ function CalibrationView({ session }: { session: Session }) {
 	const width = session.width ?? charuco?.width ?? 1280;
 	const height = session.height ?? charuco?.height ?? 800;
 	return (
-		<div className="relative overflow-hidden rounded-md bg-feed" style={{ aspectRatio: `${width} / ${height}` }}>
-			{image ? <img src={image} alt="" className="absolute inset-0 size-full object-contain" /> : null}
-			<svg viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 size-full">
+		<MediaFrame ratio={width / height} rounded={false}>
+			{image ? <img src={image} alt="" /> : null}
+			<svg viewBox={`0 0 ${width} ${height}`} {...stylex.props(feed.overlay)}>
 				{capturedDots(session, width, height).map(({ x, y, covered }) => (
-					<circle key={`${x},${y}`} cx={x} cy={y} r={width / 250} fill={covered ? '#79d6a5' : '#edc06c'} />
+					<circle
+						key={`${x},${y}`}
+						cx={x}
+						cy={y}
+						r={width / 250}
+						fill={covered ? 'var(--color-icon-success)' : 'var(--color-icon-warning)'}
+					/>
 				))}
 				{charuco?.corners.map(([x, y], i) => (
 					<circle
@@ -191,110 +202,201 @@ function CalibrationView({ session }: { session: Session }) {
 						cy={y}
 						r={width / 120}
 						fill="none"
-						stroke="#8ab4f8"
+						stroke="var(--color-icon-info)"
 						strokeWidth={3}
 						vectorEffect="non-scaling-stroke"
 					/>
 				))}
 			</svg>
-		</div>
+		</MediaFrame>
 	);
 }
 
 function SessionPanel({ session }: { session: Session }) {
-	const overrides = useEditOverrides();
 	const capturing = $api.useMutation('put', '/api/calibration/{camera}/capturing', { onSuccess: setSession });
 	const solve = $api.useMutation('post', '/api/calibration/{camera}/solve', { onSuccess: setSession });
 	const stop = $api.useMutation('delete', '/api/calibration/{camera}', {
 		onSuccess: () => {
+			void queryClient.cancelQueries({ queryKey: sessionKey(session.camera) });
 			queryClient.removeQueries({ queryKey: sessionKey(session.camera) });
 		},
 	});
-	const busy = capturing.isPending || solve.isPending;
+	const busy = capturing.isPending || solve.isPending || stop.isPending;
 	const { solution } = session;
-	const resolution = `${session.width}x${session.height}`;
 	const progress = Math.round(session.coverage.progress * 100);
 	return (
-		<div className="flex flex-col gap-4">
-			<CalibrationView session={session} />
-			<div className="flex flex-col gap-2">
-				<p role="status" className="text-sm font-medium">
-					{session.capturing ? session.reason || 'Show the board to the camera' : 'Capture paused'}
-				</p>
-				<div className="h-2 overflow-hidden rounded-full bg-muted">
-					<div className="h-full bg-success" style={{ width: `${progress}%` }} />
-				</div>
-				<p className="text-sm text-muted-foreground">
+		<VStack gap={4}>
+			<Text as="p" role="status" size="2xl" weight="medium">
+				{session.capturing ? session.reason || 'Show the board to the camera' : 'Capture paused'}
+			</Text>
+			<Panel variant="card" padding={0}>
+				<CalibrationView session={session} />
+			</Panel>
+			<VStack gap={2}>
+				<ProgressBar label="Coverage" isLabelHidden value={progress} variant="success" />
+				<Text as="p" color="secondary">
 					Coverage: {progress}% · Captured views: {session.frames.length} of at least {session.min_frames}. Views are
 					captured as you move the board. Dots turn from yellow to green once an area has views at varied distances and
 					tilts; keep filling yellow and empty areas, especially the edges and corners.
-				</p>
-			</div>
-			<div className="flex flex-wrap gap-3">
+				</Text>
+			</VStack>
+			<HStack wrap="wrap" gap={3}>
 				<Button
-					variant={session.capturing ? 'outline' : 'default'}
-					disabled={busy}
+					label={session.capturing ? 'Pause capture' : 'Resume capture'}
+					variant={session.capturing ? 'secondary' : 'primary'}
+					isDisabled={busy}
 					onClick={() => {
 						capturing.mutate({ ...cameraParams(session.camera), body: !session.capturing });
 					}}
-				>
-					{session.capturing ? 'Pause capture' : 'Resume capture'}
-				</Button>
+				/>
 				<Button
-					variant="outline"
-					disabled={session.frames.length < session.min_frames || busy}
+					label={solve.isPending ? 'Solving…' : 'Solve'}
+					isDisabled={session.frames.length < session.min_frames || busy}
+					tooltip={
+						session.frames.length < session.min_frames
+							? `Capture at least ${session.min_frames} views to solve.`
+							: undefined
+					}
 					onClick={() => {
 						solve.mutate(cameraParams(session.camera));
 					}}
-				>
-					{solve.isPending ? 'Solving…' : 'Solve'}
-				</Button>
+				/>
 				<Button
+					label="End session"
 					variant="ghost"
+					isDisabled={busy}
 					onClick={() => {
 						stop.mutate(cameraParams(session.camera));
 					}}
-				>
-					End session
-				</Button>
-			</div>
-			<ErrorText error={capturing.error ?? solve.error} />
+				/>
+			</HStack>
+			<ErrorText error={capturing.error ?? solve.error ?? stop.error} />
 			{solution ? (
-				<Panel title={solution.accepted ? 'Calibration ready' : 'Calibration error is too high'}>
-					<DataList
-						values={{
-							'RMS error': `${fmt(solution.calibration.rms, 3)} px (limit ${session.max_rms} px)`,
-							'fx, fy': `${fmt(solution.calibration.fx, 2)}, ${fmt(solution.calibration.fy, 2)}`,
-							'cx, cy': `${fmt(solution.calibration.cx, 2)}, ${fmt(solution.calibration.cy, 2)}`,
-							Distortion: solution.calibration.distortion.map((k) => k.toFixed(5)).join(', '),
-							'Views used': solution.used.length,
-							'Outlier views': solution.rejected.length > 0 ? solution.rejected.map((i) => i + 1).join(', ') : 'None',
+				<SolutionPanel
+					session={session}
+					solution={solution}
+					onApplied={() => {
+						stop.mutate(cameraParams(session.camera));
+					}}
+				/>
+			) : null}
+		</VStack>
+	);
+}
+
+function SolutionPanel({
+	session,
+	solution,
+	onApplied,
+}: {
+	session: Session;
+	solution: NonNullable<Session['solution']>;
+	onApplied: () => void;
+}) {
+	const overrides = useEditOverrides();
+	const camera = useConfig().data?.config?.cameras?.[session.camera];
+	const resolution = `${session.width}x${session.height}`;
+	return (
+		<Panel title={solution.accepted ? 'Calibration ready' : 'Calibration error is too high'}>
+			<DataList
+				values={{
+					'RMS error': `${fmt(solution.calibration.rms, 3)} px (limit ${session.max_rms} px)`,
+					'fx, fy': `${fmt(solution.calibration.fx, 2)}, ${fmt(solution.calibration.fy, 2)}`,
+					'cx, cy': `${fmt(solution.calibration.cx, 2)}, ${fmt(solution.calibration.cy, 2)}`,
+					Distortion: solution.calibration.distortion.map((k) => k.toFixed(5)).join(', '),
+					'Views used': solution.used.length,
+					'Outlier views': solution.rejected.length > 0 ? solution.rejected.map((i) => i + 1).join(', ') : 'None',
+				}}
+			/>
+			{solution.accepted ? (
+				<HStack>
+					<Button
+						label={`Apply to ${session.camera} at ${resolution}`}
+						variant="primary"
+						isDisabled={overrides.isPending || !camera}
+						onClick={() => {
+							if (!camera) {
+								return;
+							}
+							// Calibrations belong to the lens, so they follow the device between camera names.
+							overrides.set([[[...calibrationsPath(camera), resolution], solution.calibration]], {
+								onSuccess: () => {
+									onApplied();
+								},
+							});
 						}}
 					/>
-					{solution.accepted ? (
-						<Button
-							className="self-start"
-							disabled={overrides.isPending}
-							onClick={() => {
-								overrides.set([[['cameras', session.camera, 'calibrations', resolution], solution.calibration]], {
-									onSettled: () => {
-										stop.mutate(cameraParams(session.camera));
-									},
-								});
-							}}
-						>
-							Apply to {session.camera} at {resolution}
-						</Button>
-					) : (
-						<p className="text-sm text-muted-foreground">
-							Resume capture for sharper views at more distances and tilts, then solve again.
-						</p>
-					)}
-					<ErrorText error={overrides.error} />
-				</Panel>
-			) : null}
-		</div>
+				</HStack>
+			) : (
+				<Text as="p" color="secondary">
+					Resume capture for sharper views at more distances and tilts, then solve again.
+				</Text>
+			)}
+			<ErrorText error={overrides.error} />
+		</Panel>
 	);
+}
+
+function StartPanel({ camera }: { camera: string }) {
+	const start = $api.useMutation('post', '/api/calibration/{camera}', { onSuccess: setSession });
+	return (
+		<>
+			<Text as="p" size="lg">
+				Calibrate at the mode the camera will run in. Once started, views are captured automatically as you move the
+				board, so keep it flat and move it slowly.
+			</Text>
+			<HStack>
+				<Button
+					label={`Start calibrating ${camera}`}
+					variant="primary"
+					isDisabled={start.isPending}
+					onClick={() => {
+						start.mutate(cameraParams(camera));
+					}}
+				/>
+			</HStack>
+			<ErrorText error={start.error} />
+		</>
+	);
+}
+
+/** The Camera panel's content: loading and error states, or the selected camera's calibration. */
+function CameraPanelBody({ camera }: { camera: string }) {
+	const status = useStatus();
+	if (status.isError) {
+		return <ErrorText error={status.error} />;
+	}
+	if (status.isPending) {
+		return <Text color="secondary">Loading cameras…</Text>;
+	}
+	if (!camera) {
+		return (
+			<Text as="p" color="secondary">
+				Name a camera before calibrating it.
+			</Text>
+		);
+	}
+	return <CameraSession key={camera} camera={camera} />;
+}
+
+/** The camera's active calibration session, or the form to start one. */
+function CameraSession({ camera }: { camera: string }) {
+	const session = $api.useQuery('get', '/api/calibration/{camera}', cameraParams(camera), {
+		refetchInterval: 500,
+	});
+	// The API client throws Error with the 409 response text, although the endpoint types it as a string.
+	const sessionError: unknown = session.error;
+	const sessionMessage = sessionError instanceof Error ? sessionError.message : session.error;
+	if (session.isPending) {
+		return <Text color="secondary">Checking for a calibration session…</Text>;
+	}
+	if (sessionMessage === 'This camera is not being calibrated') {
+		return <StartPanel camera={camera} />;
+	}
+	if (session.isError) {
+		return <ErrorText error={`Couldn't load the calibration session: ${sessionMessage}`} />;
+	}
+	return <SessionPanel key={session.data.camera} session={session.data} />;
 }
 
 export default function Calibration() {
@@ -302,61 +404,38 @@ export default function Calibration() {
 	const settings = useSettings();
 	const cameras = status.data?.cameras ?? [];
 	const [camera, setCamera] = useState('');
-	const selected = camera || cameras[0]?.name || '';
-	const session = $api.useQuery('get', '/api/calibration/{camera}', cameraParams(selected), {
-		enabled: Boolean(selected),
-		refetchInterval: 500,
-	});
-	const start = $api.useMutation('post', '/api/calibration/{camera}', { onSuccess: setSession });
+	const selected = cameras.some((c) => c.name === camera) ? camera : (cameras[0]?.name ?? '');
 	return (
-		<>
-			<PageTitle>Calibration</PageTitle>
-			<div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+		<Page title="Calibration">
+			<HStack wrap="wrap" gap={5} vAlign="start">
 				<Panel
 					title="Camera"
+					xstyle={styles.camera}
 					action={
-						<NativeSelect
-							value={selected}
-							onChange={(e) => {
-								setCamera(e.target.value);
+						<Selector
+							label="Camera"
+							isLabelHidden
+							value={selected || undefined}
+							placeholder=""
+							options={cameras.map((c) => ({ value: c.name, label: `${c.name} · ${c.mode}` }))}
+							onChange={(value) => {
+								setCamera(value ?? '');
 							}}
-						>
-							{cameras.map((c) => (
-								<NativeSelectOption key={c.name} value={c.name}>
-									{c.name} · {c.mode}
-								</NativeSelectOption>
-							))}
-						</NativeSelect>
+						/>
 					}
 				>
-					{selected ? (
-						session.data && !session.isError ? (
-							// No session is a normal state (the service answers 409), not an error.
-							<SessionPanel session={session.data} />
-						) : (
-							<>
-								<p className="text-sm text-muted-foreground">
-									Calibrate at the mode the camera will run in. Once started, views are captured automatically as you
-									move the board, so keep it flat and move it slowly.
-								</p>
-								<Button
-									className="self-start"
-									disabled={start.isPending}
-									onClick={() => {
-										start.mutate(cameraParams(selected));
-									}}
-								>
-									Start calibrating {selected}
-								</Button>
-								<ErrorText error={start.error} />
-							</>
-						)
+					<CameraPanelBody camera={selected} />
+				</Panel>
+				<Panel title="Board" xstyle={styles.board}>
+					{settings.isError ? (
+						<ErrorText error={settings.error} />
+					) : settings.isPending ? (
+						<Text color="secondary">Loading board settings…</Text>
 					) : (
-						<p className="text-sm text-muted-foreground">Name a camera before calibrating it.</p>
+						<BoardForm settings={settings.data} />
 					)}
 				</Panel>
-				<Panel title="Board">{settings.data ? <BoardForm settings={settings.data} /> : null}</Panel>
-			</div>
-		</>
+			</HStack>
+		</Page>
 	);
 }

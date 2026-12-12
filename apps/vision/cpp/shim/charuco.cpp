@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <new>
 #include <vector>
 
@@ -67,14 +68,33 @@ extern "C" int32_t spot_charuco_detect(spot_charuco *self, const uint8_t *gray, 
 // PNG of the board at `pixels_per_square`. Free `*png` with `spot_charuco_free_buffer`.
 extern "C" int32_t spot_charuco_image(spot_charuco *self, int32_t pixels_per_square,
                                       uint8_t **png, size_t *png_len, char *error, int32_t len) {
+  *png = nullptr;
+  *png_len = 0;
   try {
+    if (pixels_per_square <= 0) {
+      std::snprintf(error, len, "invalid pixels_per_square %d", pixels_per_square);
+      return -1;
+    }
     const cv::Size squares = self->board.getChessboardSize();
+    const int32_t max_int = std::numeric_limits<int32_t>::max();
+    if (squares.width <= 0 || squares.height <= 0 || squares.width > max_int / pixels_per_square ||
+        squares.height > max_int / pixels_per_square) {
+      std::snprintf(error, len, "board image dimensions overflow int32");
+      return -1;
+    }
     cv::Mat image;
     self->board.generateImage(
         cv::Size(squares.width * pixels_per_square, squares.height * pixels_per_square), image);
     std::vector<uint8_t> bytes;
-    cv::imencode(".png", image, bytes);
+    if (!cv::imencode(".png", image, bytes) || bytes.empty()) {
+      std::snprintf(error, len, "PNG encoding failed");
+      return -1;
+    }
     *png = static_cast<uint8_t *>(std::malloc(bytes.size()));
+    if (*png == nullptr) {
+      std::snprintf(error, len, "out of memory allocating %zu bytes", bytes.size());
+      return -1;
+    }
     std::memcpy(*png, bytes.data(), bytes.size());
     *png_len = bytes.size();
     return 0;

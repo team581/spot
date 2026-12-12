@@ -38,7 +38,8 @@ await Promise.all(
 		const documents = new Map<string, Element[]>();
 		for (const file of readdirSync(output, { encoding: 'utf8', recursive: true })) {
 			if (file.endsWith('.html')) {
-				documents.set(file, [...elements(parse(readFileSync(join(output, file), 'utf8')))]);
+				const key = file.replaceAll('\\', '/');
+				documents.set(key, [...elements(parse(readFileSync(join(output, key), 'utf8')))]);
 			}
 		}
 

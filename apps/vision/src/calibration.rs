@@ -16,7 +16,7 @@ pub const MIN_FRAMES: usize = 12;
 pub const MIN_CORNERS: usize = 8;
 /// Largest RMS reprojection error, in pixels, of a calibration worth using.
 pub const MAX_RMS: f64 = 1.0;
-/// Most views a session captures.
+/// Most views retained for a solve.
 pub const MAX_FRAMES: usize = 80;
 /// Board movement since the last captured view, as a fraction of the image diagonal, needed
 /// before another view is captured.
@@ -161,9 +161,6 @@ impl Coverage {
     pub fn skip_reason(&self, latest: &View, frames: &[View], size: (u32, u32)) -> Option<String> {
         if latest.corners.len() < MIN_CORNERS {
             return Some("Show the board to the camera".into());
-        }
-        if frames.len() >= MAX_FRAMES {
-            return Some(format!("Captured {MAX_FRAMES} views, the most a session keeps"));
         }
         let covered = latest
             .corners
@@ -339,15 +336,21 @@ unsafe impl Send for Charuco {}
 
 impl Charuco {
     pub fn new(board: &Board) -> Result<Self, String> {
-        if !(board.marker_size > 0.0 && board.marker_size < board.square_size)
+        if !board.square_size.is_finite()
+            || !board.marker_size.is_finite()
+            || !(board.marker_size > 0.0 && board.marker_size < board.square_size)
             || board.squares_x < 3
             || board.squares_y < 3
         {
             return Err("Use at least 3x3 squares, with markers smaller than squares".into());
         }
         // Markers fill half the squares, so a board can't have more than twice the dictionary.
-        let markers = board.squares_x * board.squares_y / 2;
-        let available = board.dictionary.markers();
+        let Some(squares) = u64::from(board.squares_x).checked_mul(u64::from(board.squares_y))
+        else {
+            return Err("ChArUco board is too large".into());
+        };
+        let markers = squares / 2;
+        let available = u64::from(board.dictionary.markers());
         if markers > available {
             let dictionary = serde_json::to_value(board.dictionary).unwrap();
             let dictionary = dictionary.as_str().unwrap().to_uppercase();
@@ -419,10 +422,17 @@ impl Charuco {
                 255,
             )
         };
-        if status != 0 {
-            return Err(message(&error));
+        if status != 0 || png.is_null() || len == 0 {
+            // SAFETY: freeing a null pointer is a no-op; on 0 status with empty len `png` may
+            // still be owned by the caller.
+            unsafe { spot_charuco_free_buffer(png) };
+            return Err(if status != 0 {
+                message(&error)
+            } else {
+                "Failed to encode ChArUco board PNG".into()
+            });
         }
-        // SAFETY: the shim allocated `len` bytes at `png`.
+        // SAFETY: the shim allocated `len > 0` bytes at non-null `png`.
         let bytes = unsafe { std::slice::from_raw_parts(png, len) }.to_vec();
         unsafe { spot_charuco_free_buffer(png) };
         Ok(bytes)
@@ -436,17 +446,13 @@ impl Charuco {
         }
         let all: Vec<usize> = (0..views.len()).collect();
         let (calibration, errors) = self.calibrate(views, &all, size)?;
-        let median = median(&errors);
-        let mad = median_abs(&errors, median);
-        let limit = median + 3.0 * 1.4826 * mad;
-        let (used, rejected): (Vec<usize>, Vec<usize>) =
-            all.iter().partition(|&&i| errors[i] <= limit);
-        let calibration = if rejected.is_empty() || used.len() < 4 {
-            calibration
-        } else {
-            self.calibrate(views, &used, size)?.0
+        let (used, rejected) = filter_inliers(&errors)?;
+        let calibration =
+            if rejected.is_empty() { calibration } else { self.calibrate(views, &used, size)?.0 };
+        let Some(rms) = calibration.rms.filter(|r| r.is_finite()) else {
+            return Err("Calibration produced non-finite reprojection error".into());
         };
-        let accepted = calibration.rms.is_some_and(|rms| rms <= MAX_RMS);
+        let accepted = rms <= MAX_RMS;
         Ok(Solution { calibration, used, rejected, accepted })
     }
 
@@ -506,6 +512,22 @@ impl Drop for Charuco {
         // SAFETY: created by `spot_charuco_new` and freed once.
         unsafe { spot_charuco_free(self.raw) }
     }
+}
+
+fn filter_inliers(errors: &[f64]) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let median = median(errors);
+    let mad = median_abs(errors, median);
+    let limit = median + 3.0 * 1.4826 * mad;
+    let (used, rejected): (Vec<usize>, Vec<usize>) =
+        (0..errors.len()).partition(|&i| errors[i] <= limit);
+    if used.len() < MIN_FRAMES {
+        return Err(format!(
+            "Only {} of {} views agreed cleanly (need at least {MIN_FRAMES})",
+            used.len(),
+            errors.len(),
+        ));
+    }
+    Ok((used, rejected))
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -636,5 +658,27 @@ mod tests {
         image::imageops::overlay(&mut padded, &image, margin.into(), margin.into());
         let view = charuco.detect(padded.as_raw(), width, height).unwrap();
         assert_eq!(view.ids.len(), ((board.squares_x - 1) * (board.squares_y - 1)) as usize);
+    }
+
+    #[test]
+    fn rejects_non_finite_board_sizes_and_dimension_overflow() {
+        let inf_board = Board { square_size: f64::INFINITY, ..Board::default() };
+        assert!(Charuco::new(&inf_board).is_err());
+
+        let overflowing = Board { squares_x: 65_536, squares_y: 65_536, ..Board::default() };
+        assert!(Charuco::new(&overflowing).is_err());
+    }
+
+    #[test]
+    fn filter_inliers_requires_minimum_views_after_pruning() {
+        let mut too_few = vec![0.2; MIN_FRAMES - 1];
+        too_few.push(50.0);
+        assert!(filter_inliers(&too_few).is_err());
+
+        let mut just_enough = vec![0.2; MIN_FRAMES];
+        just_enough.push(50.0);
+        let (used, rejected) = filter_inliers(&just_enough).unwrap();
+        assert_eq!(used.len(), MIN_FRAMES);
+        assert_eq!(rejected, vec![MIN_FRAMES]);
     }
 }

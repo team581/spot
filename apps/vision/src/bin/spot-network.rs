@@ -343,9 +343,15 @@ impl Helper {
             AddressMode::Static => {
                 link.addresses.contains(&format!("{}/{PREFIX}", pending.change.address))
             }
-            AddressMode::Automatic => {
-                link.addresses.iter().any(|a| *a != self.settings.maintenance_address)
-            }
+            // The always-on IPv4 link-local address doesn't mean DHCP worked.
+            AddressMode::Automatic => link.addresses.iter().any(|a| {
+                *a != self.settings.maintenance_address
+                    && !a
+                        .split('/')
+                        .next()
+                        .and_then(|ip| ip.parse::<Ipv4Addr>().ok())
+                        .is_some_and(|ip| ip.is_link_local())
+            }),
         };
         if link.connection != pending.connection
             || !link.connected

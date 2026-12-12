@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import { useLocation, useNavigate } from '@tanstack/react-router';
+import { docsPage } from './Docs.stylex';
+
 /** Show the bundled docs site in a pane, keeping the dashboard URL in step with the page it shows. */
 export default function Docs() {
 	// Read the path and hash together; they can update separately while a navigation is pending.
@@ -35,7 +38,7 @@ export default function Docs() {
 		<iframe
 			ref={frame}
 			title="Documentation"
-			className="w-full flex-1 border-0"
+			{...stylex.props(docsPage.frame)}
 			onLoad={() => {
 				follow();
 				// react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- The listener belongs to the frame's window, which is discarded with its document.

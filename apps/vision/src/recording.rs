@@ -5,12 +5,12 @@
 //! buffer directory. Segments around robot enables are merged into a recording; the rest age
 //! out. The dashboard replays recordings.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use foxglove::messages::{CompressedImage, Log, Timestamp};
@@ -25,6 +25,7 @@ use crate::clock::monotonic_us;
 use crate::config::{FieldLayout, RobotConfig};
 use crate::nt::Nt;
 use crate::pipeline::FrameResult;
+use crate::system::SystemStatus;
 
 mod window;
 
@@ -41,6 +42,9 @@ const QUEUE_CAPACITY: usize = 256;
 
 pub const WEBSOCKET_PORT: u16 = 5801;
 
+/// Messages queued per WebSocket client before the oldest are dropped.
+const WEBSOCKET_BACKLOG: usize = 16;
+
 struct Segment {
     path: PathBuf,
     start_us: i64,
@@ -51,13 +55,14 @@ struct CameraChannels {
     image: Channel<CompressedImage>,
     detections: Arc<RawChannel>,
     charuco: Arc<RawChannel>,
-    last_image_us: Option<i64>,
+    last_image_monotonic_us: Option<i64>,
 }
 
 struct State {
     writer: Option<(McapWriterHandle<BufWriter<File>>, PathBuf, i64)>,
     segments: VecDeque<Segment>,
     next_segment: u64,
+    next_merge: u64,
     config: Option<(RobotConfig, Option<Arc<FieldLayout>>)>,
     fms: Fms,
     window: Window,
@@ -66,6 +71,7 @@ struct State {
 enum Work {
     Frame { result: Box<FrameResult>, time_us: i64 },
     Tick,
+    Shutdown,
 }
 
 pub struct Recorder {
@@ -76,8 +82,14 @@ pub struct Recorder {
     buffer: PathBuf,
     state: Mutex<State>,
     work: SyncSender<Work>,
+    tick_due: AtomicBool,
+    stopped: AtomicBool,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    merges: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    in_flight: Arc<Mutex<HashSet<PathBuf>>>,
     dropped: AtomicU64,
     status: Arc<RawChannel>,
+    system: Arc<RawChannel>,
     config: Arc<RawChannel>,
     field: Arc<RawChannel>,
     log: Channel<Log>,
@@ -117,15 +129,31 @@ fn nanos(us: i64) -> u64 {
 impl Recorder {
     pub fn new(state_dir: &Path) -> Arc<Self> {
         let dir = state_dir.join("recordings");
-        let buffer = dir.join(".buffer");
+        let buffer = state_dir.join("recording-buffer");
         // Segments from a previous run have no usable index of times.
         let _ = std::fs::remove_dir_all(&buffer);
-        std::fs::create_dir_all(&buffer).expect("recordings directory");
+        let _ = std::fs::remove_dir_all(dir.join(".buffer"));
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".mcap.tmp"))
+                {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        std::fs::create_dir_all(&dir).expect("recordings directory");
+        std::fs::create_dir_all(&buffer).expect("recording buffer directory");
+        prune(&dir);
         let context = Context::new();
         let (work, receiver) = sync_channel(QUEUE_CAPACITY);
         let recorder = Arc::new(Recorder {
             nt: OnceLock::new(),
             status: json_channel(&context, "/spot/status", "spot.Status"),
+            system: json_channel(&context, "/spot/system", "spot.System"),
             config: json_channel(&context, "/spot/config", "spot.Config"),
             field: json_channel(&context, "/spot/field", "spot.Field"),
             log: context.channel_builder("/log").build(),
@@ -136,15 +164,21 @@ impl Recorder {
                 writer: None,
                 segments: VecDeque::new(),
                 next_segment: 0,
+                next_merge: 0,
                 config: None,
                 fms: Fms::default(),
                 window: Window::default(),
             }),
             work,
+            tick_due: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
+            thread: Mutex::new(None),
+            merges: Mutex::new(Vec::new()),
+            in_flight: Arc::new(Mutex::new(HashSet::new())),
             dropped: AtomicU64::new(0),
         });
         let weak = Arc::downgrade(&recorder);
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("recorder".into())
             .spawn(move || {
                 let mut cameras = HashMap::new();
@@ -154,18 +188,46 @@ impl Recorder {
                         Work::Frame { result, time_us } => {
                             recorder.write_frame(&mut cameras, *result, time_us);
                         }
-                        Work::Tick => {
-                            recorder.rotate_if_due();
-                            let dropped = recorder.dropped.swap(0, Ordering::Relaxed);
-                            if dropped != 0 {
-                                tracing::warn!(dropped, "recording fell behind; skipped frames");
-                            }
+                        Work::Tick => recorder.run_tick(),
+                        Work::Shutdown => {
+                            recorder.flush_on_shutdown();
+                            break;
                         }
+                    }
+                    if recorder.tick_due.swap(false, Ordering::AcqRel) {
+                        recorder.run_tick();
                     }
                 }
             })
             .unwrap();
+        *recorder.thread.lock().unwrap() = Some(handle);
         recorder
+    }
+
+    /// Flushes any active enable recording and waits for background merges to finish.
+    pub fn shutdown(&self) {
+        self.stopped.store(true, Ordering::Release);
+        let _ = self.work.send(Work::Shutdown);
+        let thread = self.thread.lock().unwrap().take();
+        if let Some(thread) = thread {
+            let _ = thread.join();
+        }
+        let merges = std::mem::take(&mut *self.merges.lock().unwrap());
+        for handle in merges {
+            let _ = handle.join();
+        }
+    }
+
+    fn flush_on_shutdown(&self) {
+        let nt_now_us = self.nt.get().and_then(|nt| nt.server_time_us(monotonic_us()));
+        let mut state = self.state.lock().unwrap();
+        if let Some(finish) = state.window.finish_active(nt_now_us) {
+            let end_us = finish.end_us;
+            self.finish(&mut state, finish);
+            self.close_segment(&mut state, end_us);
+        } else {
+            self.close_segment(&mut state, nt_now_us.unwrap_or_else(monotonic_us));
+        }
     }
 
     pub fn set_clock(&self, nt: Arc<Nt>) {
@@ -185,7 +247,8 @@ impl Recorder {
         foxglove::WebSocketServer::new()
             .name("Spot")
             .context(&self.context)
-            .bind("0.0.0.0", WEBSOCKET_PORT)
+            .message_backlog_size(WEBSOCKET_BACKLOG)
+            .bind("[::]", WEBSOCKET_PORT)
             .start()
             .await?;
         Ok(())
@@ -225,12 +288,15 @@ impl Recorder {
                 "spot.Detections",
             ),
             charuco: json_channel(&self.context, &format!("/{name}/charuco"), "spot.Charuco"),
-            last_image_us: None,
+            last_image_monotonic_us: None,
         })
     }
 
     /// Queues frame data without making the camera wait for recording I/O.
     pub fn frame(&self, result: FrameResult) {
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
         let time_us = self.log_time(result.monotonic_us);
         if self.work.try_send(Work::Frame { result: Box::new(result), time_us }).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
@@ -284,10 +350,10 @@ impl Recorder {
         log_json(&channels.detections, &serde_json::to_vec(&message).unwrap(), time);
 
         let due = channels
-            .last_image_us
-            .is_none_or(|last| (time_us - last) as f64 >= 1e6 / IMAGE_FPS * 0.9);
+            .last_image_monotonic_us
+            .is_none_or(|last| (result.monotonic_us - last) as f64 >= 1e6 / IMAGE_FPS * 0.9);
         if due {
-            channels.last_image_us = Some(time_us);
+            channels.last_image_monotonic_us = Some(result.monotonic_us);
             channels.image.log_with_time(
                 &CompressedImage {
                     timestamp: timestamp(time_us),
@@ -314,6 +380,12 @@ impl Recorder {
         log_json(&self.status, &serde_json::to_vec(status).unwrap(), nanos(self.now()));
     }
 
+    /// Logs temperatures, power rails, fan speed, and load.
+    pub fn system(&self, system: &SystemStatus) {
+        let message = serde_json::to_vec(system).expect("system status serializes to JSON");
+        log_json(&self.system, &message, nanos(self.now()));
+    }
+
     pub fn log(&self, mut log: Log) {
         let now = self.now();
         log.timestamp = timestamp(now);
@@ -327,7 +399,20 @@ impl Recorder {
 
     /// Schedules rotation behind the frames already queued for recording.
     pub fn tick(&self) {
-        let _ = self.work.try_send(Work::Tick);
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
+        if let Err(TrySendError::Full(_)) = self.work.try_send(Work::Tick) {
+            self.tick_due.store(true, Ordering::Release);
+        }
+    }
+
+    fn run_tick(&self) {
+        self.rotate_if_due();
+        let dropped = self.dropped.swap(0, Ordering::Relaxed);
+        if dropped != 0 {
+            tracing::warn!(dropped, "recording fell behind; skipped frames");
+        }
     }
 
     /// Rotates segments and starts or finishes enable-triggered recordings.
@@ -372,6 +457,7 @@ impl Recorder {
 
     fn rotate(&self, state: &mut State, now_us: i64) {
         self.close_segment(state, now_us);
+        prune(&self.dir);
         let path = self.buffer.join(format!("{:08}.mcap", state.next_segment));
         state.next_segment += 1;
         // JPEGs dominate and do not compress.
@@ -385,10 +471,25 @@ impl Recorder {
         }
     }
 
+    fn reserve_output(&self, name: &str) -> PathBuf {
+        let mut in_flight = self.in_flight.lock().unwrap();
+        let mut output = self.dir.join(format!("{name}.mcap"));
+        for n in 2.. {
+            if !output.exists() && !in_flight.contains(&output) {
+                break;
+            }
+            output = self.dir.join(format!("{name}_{n}.mcap"));
+        }
+        in_flight.insert(output.clone());
+        output
+    }
+
     /// Merges the segments overlapping `start_us..end_us` into a recording in the background.
     fn finish(&self, state: &mut State, Finish { start_us, end_us, name }: Finish) {
         self.close_segment(state, end_us);
-        let staging = self.buffer.join(format!("merge-{name}"));
+        let seq = state.next_merge;
+        state.next_merge += 1;
+        let staging = self.buffer.join(format!("merge-{seq}-{name}"));
         let _ = std::fs::create_dir_all(&staging);
         // Hard links keep segments alive while the buffer moves on.
         let inputs: Vec<PathBuf> = state
@@ -404,22 +505,22 @@ impl Recorder {
             let _ = std::fs::remove_dir_all(staging);
             return;
         }
-        let mut output = self.dir.join(format!("{name}.mcap"));
-        for n in 2.. {
-            if !output.exists() {
-                break;
-            }
-            output = self.dir.join(format!("{name}_{n}.mcap"));
-        }
+        let output = self.reserve_output(&name);
         let dir = self.dir.clone();
-        std::thread::spawn(move || {
-            match merge(&inputs, &output, nanos(start_us), nanos(end_us)) {
+        let in_flight = self.in_flight.clone();
+        let handle = std::thread::spawn(move || {
+            let temporary = staging.join("recording.mcap.tmp");
+            match merge(&inputs, &temporary, &output, nanos(start_us), nanos(end_us)) {
                 Ok(()) => tracing::info!(recording = %output.display(), "saved recording"),
                 Err(error) => tracing::error!(%error, "could not save recording"),
             }
+            in_flight.lock().unwrap().remove(&output);
             let _ = std::fs::remove_dir_all(staging);
             prune(&dir);
         });
+        let mut merges = self.merges.lock().unwrap();
+        merges.retain(|h| !h.is_finished());
+        merges.push(handle);
         self.rotate(state, end_us);
     }
 
@@ -452,18 +553,23 @@ const LATCHED: &[&str] = &["/spot/config", "/spot/field"];
 
 /// Writes everything but images first, so a replay can load those small chunks without reading
 /// the images. Latched messages from before `start` are kept.
-fn merge(inputs: &[PathBuf], output: &Path, start: u64, end: u64) -> anyhow::Result<()> {
-    let temporary = output.with_extension("mcap.tmp");
+fn merge(
+    inputs: &[PathBuf],
+    temporary: &Path,
+    output: &Path,
+    start: u64,
+    end: u64,
+) -> anyhow::Result<()> {
     let mut writer = mcap::WriteOptions::new()
         .compression(None)
-        .create(BufWriter::new(File::create(&temporary)?))?;
+        .create(BufWriter::new(File::create(temporary)?))?;
     let mut schemas: HashMap<(String, Vec<u8>), u16> = HashMap::new();
     let mut channels: HashMap<(String, u16), u16> = HashMap::new();
     let mut sequence = 0;
-    let inputs = inputs.iter().map(std::fs::read).collect::<Result<Vec<_>, _>>()?;
     for images in [false, true] {
-        for bytes in &inputs {
-            for message in mcap::MessageStream::new(bytes)? {
+        for path in inputs {
+            let bytes = std::fs::read(path)?;
+            for message in mcap::MessageStream::new(&bytes)? {
                 let Ok(message) = message else { break };
                 let image = message.channel.topic.ends_with("/image");
                 let wanted = (start..=end).contains(&message.log_time)
@@ -527,6 +633,9 @@ fn merge(inputs: &[PathBuf], output: &Path, start: u64, end: u64) -> anyhow::Res
 /// Deletes the oldest recordings while the disk is fuller than `MAX_DISK_USAGE_PERCENT`.
 fn prune(dir: &Path) {
     let usage = || crate::system::disk_percent(dir);
+    if usage().is_none_or(|u| u <= MAX_DISK_USAGE_PERCENT) {
+        return;
+    }
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -615,7 +724,12 @@ mod tests {
     fn merge_keeps_latched_messages_and_writes_images_last() {
         let dir = std::env::temp_dir().join(format!("spot-merge-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (a, b, output) = (dir.join("a.mcap"), dir.join("b.mcap"), dir.join("out.mcap"));
+        let (a, b, temporary, output) = (
+            dir.join("a.mcap"),
+            dir.join("b.mcap"),
+            dir.join("out.mcap.tmp"),
+            dir.join("out.mcap"),
+        );
         segment(
             &a,
             &[("/spot/config", 0), ("/c/image", 5), ("/c/detections", 5), ("/c/detections", 15)],
@@ -625,7 +739,7 @@ mod tests {
             &[("/spot/config", 20), ("/c/image", 25), ("/c/detections", 25), ("/c/detections", 40)],
         );
 
-        merge(&[a, b], &output, 10, 30).unwrap();
+        merge(&[a, b], &temporary, &output, 10, 30).unwrap();
 
         let bytes = std::fs::read(&output).unwrap();
         let messages: Vec<_> = mcap::MessageStream::new(&bytes)
@@ -641,5 +755,87 @@ mod tests {
         ];
         assert_eq!(messages, expected.map(|(topic, time)| (topic.to_string(), time)));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn images_keep_logging_after_backward_nt_time_jump() {
+        let dir = std::env::temp_dir().join(format!("spot-img-throttle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let recorder = Recorder::new(&dir);
+        let mut cameras = HashMap::new();
+        let frame = |monotonic_us| FrameResult {
+            camera: "front".into(),
+            monotonic_us,
+            jpeg: vec![0xff, 0xd8, 0xff, 0xd9],
+            width: 1280,
+            height: 800,
+            detections: Vec::new(),
+            used_tags: Vec::new(),
+            estimate: None,
+            charuco: None,
+        };
+
+        // Pre-sync frame at 1 hour Jetson monotonic uptime.
+        recorder.write_frame(&mut cameras, frame(3_600_000_000), 3_600_000_000);
+        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_000_000));
+
+        // 10 ms later, NT sync shifts log time backwards to roboRIO uptime (10 s).
+        // Too soon for next 30 FPS image, so monotonic timestamp stays unchanged.
+        recorder.write_frame(&mut cameras, frame(3_600_010_000), 10_010_000);
+        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_000_000));
+
+        // 40 ms after first frame, image logs despite negative NT time delta vs pre-sync.
+        recorder.write_frame(&mut cameras, frame(3_600_040_000), 10_040_000);
+        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_040_000));
+
+        recorder.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_merges_reserve_distinct_output_paths() {
+        let dir = std::env::temp_dir().join(format!("spot-reserve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let recorder = Recorder::new(&dir);
+
+        let first = recorder.reserve_output("CAVAL_Q12");
+        let second = recorder.reserve_output("CAVAL_Q12");
+        assert_ne!(first, second);
+        assert!(first.ends_with("CAVAL_Q12.mcap"));
+        assert!(second.ends_with("CAVAL_Q12_2.mcap"));
+
+        recorder.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recorder_isolates_buffer_dir_and_cleans_legacy_temp_files() {
+        let state = std::env::temp_dir().join(format!("spot-cleanup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let legacy = state.join("recordings/.buffer");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("00000000.mcap"), b"old").unwrap();
+        let stale_buffer = state.join("recording-buffer/00000000.mcap");
+        std::fs::create_dir_all(stale_buffer.parent().unwrap()).unwrap();
+        std::fs::write(&stale_buffer, b"old").unwrap();
+        let stale_tmp = state.join("recordings/match.mcap.tmp");
+        std::fs::write(&stale_tmp, b"partial").unwrap();
+        let keep = state.join("recordings/keep.mcap");
+        std::fs::write(&keep, b"good").unwrap();
+
+        let recorder = Recorder::new(&state);
+        assert_eq!(recorder.buffer, state.join("recording-buffer"));
+        assert!(recorder.buffer.is_dir());
+        assert!(!legacy.exists());
+        assert!(!stale_buffer.exists());
+        assert!(!stale_tmp.exists());
+        if crate::system::disk_percent(&state).is_none_or(|u| u <= MAX_DISK_USAGE_PERCENT) {
+            assert!(keep.exists());
+        }
+
+        recorder.shutdown();
+        let _ = std::fs::remove_dir_all(&state);
     }
 }

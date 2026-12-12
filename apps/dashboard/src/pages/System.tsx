@@ -1,9 +1,45 @@
-import { useStatus, useSystem } from '../queries';
-import { BuildVersion, DataList, ErrorText, PageTitle, Panel, StateBadge } from '../components/common';
+import { Link } from '@astryxdesign/core/Link';
+import { Grid, GridSpan } from '@astryxdesign/core/Grid';
+import { Table, pixel, proportional } from '@astryxdesign/core/Table';
+import type { TableColumn } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import type { components } from '../api.gen';
+import { useDevices, useStatus, useSystem } from '../queries';
+import { BuildVersion, DataList, ErrorText, Page, Panel, StateBadge } from '../components/common';
 import { commitDate, fmt } from '../format';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const percent = (value: number | null | undefined) => (value == null ? '—' : `${fmt(value, 0)}%`);
+
+interface CameraRow extends Record<string, unknown> {
+	id: string;
+	name: string;
+	status?: components['schemas']['CameraStatus'];
+}
+
+const CAMERA_COLUMNS: TableColumn<CameraRow>[] = [
+	{ key: 'name', header: 'Camera', width: proportional(1, { minWidth: 80 }) },
+	{
+		key: 'state',
+		header: 'State',
+		width: proportional(1.5, { minWidth: 120 }),
+		renderCell: (c) => (c.status ? <StateBadge state={c.status.state} /> : <Link href="/">Unassigned</Link>),
+	},
+	{ key: 'fps', header: 'FPS', width: pixel(60), align: 'end', renderCell: (c) => fmt(c.status?.fps) },
+	{
+		key: 'capture_fps',
+		header: 'Capture FPS',
+		width: pixel(100),
+		align: 'end',
+		renderCell: (c) => fmt(c.status?.capture_fps),
+	},
+	{
+		key: 'dropped_frames',
+		header: 'Dropped frames',
+		width: pixel(136),
+		align: 'end',
+		renderCell: (c) => c.status?.dropped_frames ?? '—',
+	},
+];
 
 function uptime(seconds: number | null | undefined) {
 	if (seconds == null) {
@@ -17,12 +53,20 @@ function uptime(seconds: number | null | undefined) {
 export default function System() {
 	const { data: system, error } = useSystem();
 	const status = useStatus().data;
-	const cameras = status?.cameras ?? [];
+	const devices = useDevices();
+	const cameras: CameraRow[] = [
+		...(status?.cameras ?? []).map((c) => ({ id: `camera:${c.name}`, name: c.name, status: c })),
+		...(devices.data ?? [])
+			.filter((d) => !d.camera)
+			.map((d) => ({
+				id: d.path,
+				name: d.serial ? `Serial ${d.serial} · ${d.port ?? d.path}` : d.path,
+			})),
+	];
 	return (
-		<>
-			<PageTitle>System</PageTitle>
+		<Page title="System">
 			<ErrorText error={error} />
-			<div className="grid max-w-5xl gap-6 lg:grid-cols-2">
+			<Grid gap={6} columns={{ minWidth: 320, max: 2 }}>
 				<Panel title="Jetson">
 					<DataList
 						values={{
@@ -46,7 +90,9 @@ export default function System() {
 					{system?.temperatures.length ? (
 						<DataList values={Object.fromEntries(system.temperatures.map((t) => [t.name, `${fmt(t.celsius)} °C`]))} />
 					) : (
-						<p className="text-sm text-muted-foreground">No temperature sensors</p>
+						<Text as="p" color="secondary">
+							No temperature sensors
+						</Text>
 					)}
 				</Panel>
 				{system?.power.length ? (
@@ -56,33 +102,21 @@ export default function System() {
 						/>
 					</Panel>
 				) : null}
-				<Panel title="Cameras" className="lg:col-span-2">
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Camera</TableHead>
-								<TableHead>State</TableHead>
-								<TableHead className="text-right">FPS</TableHead>
-								<TableHead className="text-right">Capture FPS</TableHead>
-								<TableHead className="text-right">Dropped frames</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{cameras.map((c) => (
-								<TableRow key={c.name}>
-									<TableCell>{c.name}</TableCell>
-									<TableCell>
-										<StateBadge state={c.state} />
-									</TableCell>
-									<TableCell className="text-right">{fmt(c.fps)}</TableCell>
-									<TableCell className="text-right">{fmt(c.capture_fps)}</TableCell>
-									<TableCell className="text-right">{c.dropped_frames}</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				</Panel>
-			</div>
-		</>
+				<GridSpan columns="full">
+					<Panel title="Cameras" padding={0}>
+						<ErrorText error={devices.error} />
+						<Table
+							aria-label="Cameras"
+							data={cameras}
+							idKey="id"
+							density="compact"
+							hasHover
+							emptyState={false}
+							columns={CAMERA_COLUMNS}
+						/>
+					</Panel>
+				</GridSpan>
+			</Grid>
+		</Page>
 	);
 }

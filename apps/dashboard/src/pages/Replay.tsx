@@ -1,17 +1,26 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Link } from '@astryxdesign/core/Link';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Slider } from '@astryxdesign/core/Slider';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import { useParams } from '@tanstack/react-router';
 import { Download, Pause, Play } from 'lucide-react';
+import { calibrationsOf } from '../api';
 import { detectionsAt, useReplay, useReplayImages, valueAt } from '../replay';
 import type { Replay } from '../replay';
-import { ErrorText, PageTitle, Panel } from '../components/common';
+import { ErrorText, Page, Panel } from '../components/common';
 import { CameraImage } from '../components/LiveView';
 import { Field3D } from '../components/Field3D';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { Slider } from '@/components/ui/slider';
+import { replayPage } from './Replay.stylex';
 
-const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
+const SPEEDS = [0.1, 0.25, 0.5, 1, 2].map((speed) => ({ value: String(speed), label: `${speed}×` }));
 
 function Player({ replay }: { replay: Replay }) {
 	const [time, setTime] = useState(replay.start);
@@ -45,90 +54,106 @@ function Player({ replay }: { replay: Replay }) {
 		}
 		setPlay(!playing);
 	};
+	const toggleRef = useRef(toggle);
+	useEffect(() => {
+		toggleRef.current = toggle;
+	});
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (
 				event.key !== ' ' ||
-				(event.target instanceof Element && event.target.closest('input, select, textarea, button'))
+				(event.target instanceof Element &&
+					event.target.closest('input, select, textarea, button, [role="slider"], [role="listbox"]'))
 			) {
 				return;
 			}
 			event.preventDefault();
-			toggle();
+			toggleRef.current();
 		};
 		addEventListener('keydown', onKey);
 		return () => {
 			removeEventListener('keydown', onKey);
 		};
-	});
+	}, []);
 
 	return (
 		<>
 			<Panel>
-				<div className="flex flex-wrap items-center gap-3">
-					<Button size="sm" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
-						{playing ? <Pause /> : <Play />}
-					</Button>
-					<span className="w-28 text-sm tabular-nums">
-						{seconds(time)} / {seconds(replay.end)} s
-					</span>
+				<HStack wrap="wrap" vAlign="center" gap={3}>
+					<IconButton
+						size="sm"
+						variant="primary"
+						onClick={toggle}
+						label={playing ? 'Pause' : 'Play'}
+						icon={<Icon icon={playing ? Pause : Play} />}
+					/>
+					<HStack width="7rem">
+						<Text hasTabularNumbers>
+							{seconds(time)} / {seconds(replay.end)} s
+						</Text>
+					</HStack>
 					<Slider
-						className="min-w-48 flex-1"
+						label="Playback position"
+						isLabelHidden
+						valueDisplay="none"
+						containerXstyle={replayPage.slider}
 						min={0}
 						max={(replay.end - replay.start) / 1e9}
 						step={0.01}
 						value={(time - replay.start) / 1e9}
-						onValueChange={(v) => {
-							if (typeof v === 'number') {
-								setTime(replay.start + v * 1e9);
-							}
+						onChange={(next: number) => {
+							setTime(replay.start + next * 1e9);
 						}}
 					/>
-					<NativeSelect
+					<Selector
 						size="sm"
-						aria-label="Speed"
-						value={speed}
-						onChange={(e) => {
-							setSpeed(Number(e.target.value));
+						label="Speed"
+						isLabelHidden
+						width="auto"
+						options={SPEEDS}
+						value={String(speed)}
+						onChange={(value) => {
+							setSpeed(Number(value));
 						}}
-					>
-						{SPEEDS.map((s) => (
-							<NativeSelectOption key={s} value={s}>
-								{s}×
-							</NativeSelectOption>
-						))}
-					</NativeSelect>
-				</div>
+					/>
+				</HStack>
 				<ErrorText error={error} />
 			</Panel>
-			<Panel title="Field">
+			<Panel title="Field" variant="card">
 				<Field3D
 					field={replay.fields.values.length > 0 ? valueAt(replay.fields, time) : null}
-					cameras={replay.cameras.map((name) => ({
-						config: config?.cameras?.[name] ?? { serial: '' },
-						detections: detectionsAt(replay, name, time),
-						image: images.get(name)?.bitmap,
-						name,
-					}))}
+					cameras={replay.cameras.map((name) => {
+						const camera = config?.cameras?.[name] ?? { serial: '' };
+						return {
+							calibrations: calibrationsOf(config, camera),
+							config: camera,
+							detections: detectionsAt(replay, name, time),
+							image: images.get(name)?.bitmap,
+							name,
+						};
+					})}
 				/>
 			</Panel>
-			<div className="grid gap-6 md:grid-cols-2">
+			<Grid gap={6} columns={{ minWidth: 320, max: 2 }}>
 				{replay.cameras.map((name) => {
 					const frame = images.get(name);
 					return (
-						<Card key={name} className="gap-0 py-0">
-							<header className="px-4 py-3">
-								<strong className="font-heading text-base">{name}</strong>
-							</header>
+						<Panel key={name} variant="card" padding={0}>
+							<VStack paddingInline={4} paddingBlock={3}>
+								<Heading level={4} accessibilityLevel={2}>
+									{name}
+								</Heading>
+							</VStack>
 							<CameraImage
+								roll={config?.cameras?.[name]?.mount?.roll}
 								image={frame?.url}
 								detections={frame ? detectionsAt(replay, name, frame.time, true) : undefined}
-								className="rounded-none"
+								rounded={false}
 							/>
-						</Card>
+						</Panel>
 					);
 				})}
-			</div>
+			</Grid>
 		</>
 	);
 }
@@ -138,31 +163,32 @@ export default function ReplayPage() {
 	const url = `/recordings/${encodeURIComponent(name)}`;
 	const { data: replay, error } = useReplay(url);
 	return (
-		<>
-			<PageTitle
-				action={
-					// react-doctor-disable-next-line react-doctor/anchor-has-content -- The button renders its children into the anchor.
-					<Button variant="outline" render={<a href={url} download />}>
-						<Download />
-						Download
-					</Button>
-				}
-			>
-				{name}
-			</PageTitle>
-			<p className="text-sm">
-				<Link to="/downloads">All recordings</Link>
-			</p>
+		<Page
+			title={name}
+			action={
+				// oxlint-disable-next-line react/jsx-props-no-spreading -- Button forwards native anchor attributes in link mode but only types button attributes.
+				<Button as="a" href={url} label="Download" icon={<Icon icon={Download} />} {...{ download: true }} />
+			}
+		>
+			<Text as="p">
+				<Link href="/downloads" type="inherit">
+					All recordings
+				</Link>
+			</Text>
 			<ErrorText error={error} />
 			{replay ? (
 				replay.cameras.length > 0 ? (
 					<Player key={name} replay={replay} />
 				) : (
-					<p className="text-sm text-muted-foreground">This recording has no camera data.</p>
+					<Text as="p" color="secondary">
+						This recording has no camera data.
+					</Text>
 				)
 			) : error ? null : (
-				<p className="text-sm text-muted-foreground">Loading recording…</p>
+				<Text as="p" color="secondary">
+					Loading recording…
+				</Text>
 			)}
-		</>
+		</Page>
 	);
 }

@@ -19,7 +19,11 @@ function useTopic<T>(topic: string, decode: (payload: Uint8Array) => T) {
 			latest = payload;
 			frame ||= requestAnimationFrame(() => {
 				frame = 0;
-				setValue(decode(latest!));
+				try {
+					setValue(decode(latest!));
+				} catch {
+					// Ignore malformed frame payloads so subsequent messages keep updating.
+				}
 			});
 		});
 		return () => {
@@ -52,7 +56,15 @@ export function useAllDetections(cameras: string[]) {
 					latest.set(camera, payload);
 					frame ||= requestAnimationFrame(() => {
 						frame = 0;
-						setValue(new Map([...latest].map(([name, bytes]) => [name, decodeDetections(bytes)])));
+						const decoded = new Map<string, Detections>();
+						for (const [name, bytes] of latest) {
+							try {
+								decoded.set(name, decodeDetections(bytes));
+							} catch {
+								// Ignore a bad camera payload without dropping the other cameras.
+							}
+						}
+						setValue(decoded);
 					});
 				}),
 			);
@@ -78,39 +90,46 @@ export function useAllImages(cameras: string[]) {
 		const run = { decoding: false, frame: 0, stopped: false };
 		const decode = async () => {
 			run.decoding = true;
-			while (latest.size > 0 && !run.stopped) {
-				const batch = [...latest];
-				latest.clear();
-				// oxlint-disable-next-line no-await-in-loop -- Finish each batch before decoding newer images.
-				const decoded = await Promise.all(
-					batch.map(async ([camera, jpeg]) => {
-						try {
-							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Foxglove image bytes are views into WebSocket ArrayBuffers, never SharedArrayBuffers.
-							return [camera, await createImageBitmap(new Blob([jpeg as Uint8Array<ArrayBuffer>]))] as const;
-						} catch {
-							return undefined;
+			try {
+				while (latest.size > 0 && !run.stopped) {
+					const batch = [...latest];
+					latest.clear();
+					// oxlint-disable-next-line no-await-in-loop -- Finish each batch before decoding newer images.
+					const decoded = await Promise.all(
+						batch.map(async ([camera, jpeg]) => {
+							try {
+								// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Foxglove image bytes are views into WebSocket ArrayBuffers, never SharedArrayBuffers.
+								return [camera, await createImageBitmap(new Blob([jpeg as Uint8Array<ArrayBuffer>]))] as const;
+							} catch {
+								return undefined;
+							}
+						}),
+					);
+					for (const [camera, bitmap] of decoded.filter((d) => d !== undefined)) {
+						if (run.stopped) {
+							bitmap.close();
+							continue;
 						}
-					}),
-				);
-				for (const [camera, bitmap] of decoded.filter((d) => d !== undefined)) {
-					if (run.stopped) {
-						bitmap.close();
-						continue;
+						bitmaps.set(camera, bitmap);
 					}
-					bitmaps.set(camera, bitmap);
+					if (!run.stopped) {
+						setValue(new Map(bitmaps));
+					}
 				}
-				if (!run.stopped) {
-					setValue(new Map(bitmaps));
-				}
+			} finally {
+				run.decoding = false;
 			}
-			run.decoding = false;
 		};
 		const unsubscribes = key
 			.split('\n')
 			.filter(Boolean)
 			.map((camera) =>
 				foxglove.subscribe(`/${camera}/image`, (payload) => {
-					latest.set(camera, decodeImage(payload));
+					try {
+						latest.set(camera, decodeImage(payload));
+					} catch {
+						return;
+					}
 					run.frame ||= requestAnimationFrame(() => {
 						run.frame = 0;
 						if (!run.decoding) {
@@ -143,10 +162,12 @@ const decodeCharuco = (payload: Uint8Array) => JSON.parse(text.decode(payload)) 
 /** ChArUco board corners, only published while the camera is being calibrated. */
 export const useCharuco = (camera: string) => useTopic(`/${camera}/charuco`, decodeCharuco);
 
-const decodeImageUrl = (payload: Uint8Array) =>
-	// react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke -- `useImage` revokes each URL once a newer one replaces it.
+const decodeImageUrl = (payload: Uint8Array) => {
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Foxglove image bytes are views into WebSocket ArrayBuffers, never SharedArrayBuffers.
-	URL.createObjectURL(new Blob([decodeImage(payload) as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }));
+	const jpeg = decodeImage(payload) as Uint8Array<ArrayBuffer>;
+	// react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke -- `useImage` revokes each URL once a newer one replaces it.
+	return URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
+};
 
 /** A blob URL for the camera's latest JPEG. Each URL is created once per message, outside rendering. */
 export function useImage(camera: string) {

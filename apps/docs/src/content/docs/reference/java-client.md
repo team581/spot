@@ -16,7 +16,7 @@ Publishes the config and field layout, and reads Spot's status. `AutoCloseable`.
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `Spot(String config, AprilTagFieldLayout fieldLayout)`                          | Connects on the default NetworkTables instance. `config` is the contents of `spot.toml`. |
 | `Spot(NetworkTableInstance nt, String config, AprilTagFieldLayout fieldLayout)` | Connects on `nt`.                                                                        |
-| `SpotCamera camera(String name)`                                                | The camera with this name in `spot.toml`.                                                |
+| `SpotCamera camera(String name)`                                                | The camera with this name in `spot.toml` (must be nonempty).                             |
 | `Optional<SpotStatus> status()`                                                 | Latest status; empty while Spot isn't connected.                                         |
 | `String error()`                                                                | Details for a non-`READY` state; empty when ready.                                       |
 

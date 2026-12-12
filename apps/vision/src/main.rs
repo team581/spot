@@ -39,7 +39,7 @@ enum Command {
         #[arg(long, default_value = "/var/lib/spot-vision")]
         state_dir: PathBuf,
         /// Address to serve HTTP on; repeat to listen on several.
-        #[arg(long, default_value = "0.0.0.0:5800")]
+        #[arg(long, default_value = "[::]:5800")]
         listen: Vec<SocketAddr>,
         /// Built dashboard to serve at `/`.
         #[arg(long)]
@@ -111,7 +111,7 @@ async fn main() -> anyhow::Result<()> {
                 .init();
             let version = release.then_some(env!("CARGO_PKG_VERSION"));
             let build = app::Build { version, revision, commit_time };
-            let app = app::App::new(&state_dir, replay.as_deref(), team, build, recorder);
+            let app = app::App::new(&state_dir, replay.as_deref(), team, build, recorder.clone());
             app.start();
             let router = api::app(app, web_dir.as_deref(), docs_dir.as_deref());
             let mut servers = tokio::task::JoinSet::new();
@@ -120,11 +120,24 @@ async fn main() -> anyhow::Result<()> {
                 tracing::info!(%address, "serving");
                 servers.spawn(axum::serve(listener, router.clone()).into_future());
             }
+            #[cfg(unix)]
+            let mut sigterm =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            #[cfg(unix)]
+            let terminate = sigterm.recv();
+            #[cfg(not(unix))]
+            let terminate = std::future::pending::<Option<()>>();
             let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);
-            tokio::select! {
-                Some(result) = servers.join_next() => result??,
-                _ = tokio::signal::ctrl_c() => {}
-            }
+            let outcome = tokio::select! {
+                Some(result) = servers.join_next() => {
+                    result.map_err(anyhow::Error::from).and_then(|r| r.map_err(anyhow::Error::from))
+                }
+                _ = tokio::signal::ctrl_c() => Ok(()),
+                _ = terminate => Ok(()),
+            };
+            let _ = sd_notify::notify(&[sd_notify::NotifyState::Stopping]);
+            recorder.shutdown();
+            outcome?;
         }
     }
     Ok(())

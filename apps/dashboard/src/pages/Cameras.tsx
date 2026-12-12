@@ -1,31 +1,51 @@
-import { Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { ClickableCard } from '@astryxdesign/core/ClickableCard';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Link } from '@astryxdesign/core/Link';
+import { Section } from '@astryxdesign/core/Section';
+import { AssignCamera, sharedSerials } from '../components/AssignCamera';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import { useRouter } from '@tanstack/react-router';
+import { calibrationsOf } from '../api';
 import type { DeviceStatus } from '../api';
-import { useConfig, useDevices, useStatus } from '../queries';
+import { useConfig, useDevices, useEditOverrides, useStatus } from '../queries';
 import { useAllDetections, useAllImages } from '../live';
-import { PageTitle, Panel, StateBadge } from '../components/common';
+import { ErrorText, Page, Panel, StateBadge } from '../components/common';
 import { fmt } from '../format';
 import { Field3D } from '../components/Field3D';
 import { LiveView } from '../components/LiveView';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { MediaFrame } from '../components/MediaFrame';
+import { common } from '../components/common.stylex';
 
 /** Live estimates, mounts, and seen tags from every camera on the field. */
 function Field() {
-	const view = useConfig().data;
+	const configQuery = useConfig();
+	const view = configQuery.data;
 	const config = view?.config;
 	const cameras = Object.entries(config?.cameras ?? {});
 	const detections = useAllDetections(cameras.map(([name]) => name));
 	const images = useAllImages(cameras.map(([name]) => name));
+	if (configQuery.isError) {
+		return (
+			<Panel title="Field">
+				<ErrorText error={configQuery.error} />
+			</Panel>
+		);
+	}
 	if (!config) {
 		return null;
 	}
 	return (
-		<Panel title="Field">
+		<Panel title="Field" variant="card">
 			<Field3D
 				field={view.field_layout}
 				cameras={cameras.map(([name, camera]) => ({
+					calibrations: calibrationsOf(config, camera),
 					config: camera,
 					detections: detections.get(name),
 					image: images.get(name),
@@ -51,16 +71,27 @@ function DevicePreview({ device }: { device: DeviceStatus }) {
 		[device.path],
 	);
 	return (
-		<figure className="grid max-w-2xl gap-2">
-			<figcaption className="text-sm font-medium">
-				Live preview: {device.product} ({device.path})
+		<VStack as="figure" gap={2} maxWidth="42rem">
+			<figcaption {...stylex.props(common.wrap)}>
+				<Text weight="medium">
+					Live preview: {device.product} ({device.path})
+				</Text>
 			</figcaption>
-			<div className="relative aspect-[16/10] overflow-hidden rounded-md bg-feed">
+			<MediaFrame
+				message={
+					<span role="status">
+						{state === 'loading'
+							? 'Waiting for image'
+							: state === 'error'
+								? 'Preview unavailable. Close it and try again.'
+								: null}
+					</span>
+				}
+			>
 				{state === 'error' ? null : (
 					<img
 						ref={attach}
 						alt={`Live feed from ${device.path}`}
-						className="absolute inset-0 size-full object-contain"
 						onLoad={() => {
 							setState('playing');
 						}}
@@ -69,110 +100,103 @@ function DevicePreview({ device }: { device: DeviceStatus }) {
 						}}
 					/>
 				)}
-				{state === 'loading' ? (
-					<span className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-white/70">
-						Waiting for image
-					</span>
-				) : null}
-				<span
-					role="status"
-					className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-white/70"
-				>
-					{state === 'error' ? 'Preview unavailable. Close it and try again.' : null}
-				</span>
-			</div>
-		</figure>
+			</MediaFrame>
+		</VStack>
 	);
 }
 
 export default function Cameras() {
-	const cameras = useStatus().data?.cameras ?? [];
-	const unassigned = useDevices().data?.filter((d) => !d.camera) ?? [];
+	const router = useRouter();
+	const status = useStatus();
+	const cameras = status.data?.cameras ?? [];
+	const { data: devices = [], error } = useDevices();
+	const unassigned = devices.filter((d) => !d.camera);
+	const shared = sharedSerials(devices);
+	const configured = useConfig().data?.config?.cameras ?? {};
+	const edit = useEditOverrides();
 	const [previewPath, setPreviewPath] = useState<string>();
 	const preview = unassigned.find((d) => d.path === previewPath);
 	return (
-		<>
-			<PageTitle
-				action={
-					<Button variant="outline" render={<Link to="/devices" />}>
-						Assign devices
-					</Button>
-				}
-			>
-				Cameras
-			</PageTitle>
-			{cameras.length > 0 ? (
-				<div className="grid gap-6 md:grid-cols-2">
-					{cameras.map((c) => (
-						<Link
-							key={c.name}
-							to="/cameras/$name"
-							params={{ name: c.name }}
-							className="group/tile rounded-xl text-foreground no-underline"
-						>
-							<Card className="gap-0 py-0 transition-shadow group-hover/tile:ring-foreground/30">
-								<header className="flex items-center justify-between gap-2 px-4 py-3">
-									<strong className="font-heading text-base">{c.name}</strong>
-									<StateBadge state={c.state} />
-								</header>
-								<LiveView camera={c.name} className="rounded-none" />
-								<div className="flex justify-between gap-2 px-4 py-3 text-sm">
-									<span>{c.mode}</span>
-									<span className="font-semibold">{fmt(c.fps, 0)} FPS</span>
-								</div>
-							</Card>
-						</Link>
-					))}
-				</div>
-			) : (
-				<Panel title="No cameras configured" className="max-w-2xl">
-					<p className="text-sm">
-						Add cameras to the robot config, or <Link to="/devices">assign a connected device</Link> to a camera name.
-					</p>
-				</Panel>
-			)}
-			{cameras.length > 0 ? <Field /> : null}
+		<Page title="Cameras" action={<Button href="/devices" label="Assign devices" />}>
+			<ErrorText error={error} />
+			<ErrorText error={edit.error} />
 			{unassigned.length > 0 ? (
-				<Panel title="Unassigned devices" action={<Link to="/devices">Assign</Link>}>
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Device</TableHead>
-								<TableHead>Product</TableHead>
-								<TableHead>Serial</TableHead>
-								<TableHead>Port</TableHead>
-								<TableHead scope="col" className="text-right">
-									Preview
-								</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{unassigned.map((d) => (
-								<TableRow key={d.path}>
-									<TableCell>{d.path}</TableCell>
-									<TableCell>{d.product}</TableCell>
-									<TableCell>{d.serial ?? '—'}</TableCell>
-									<TableCell>{d.port ?? '—'}</TableCell>
-									<TableCell className="text-right">
-										<Button
-											variant="outline"
-											size="sm"
-											aria-expanded={preview === d}
-											aria-label={`${preview === d ? 'Close preview of' : 'Preview'} ${d.path}`}
-											onClick={() => {
-												setPreviewPath(preview === d ? undefined : d.path);
-											}}
-										>
-											{preview === d ? 'Close preview' : 'Preview'}
-										</Button>
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-					{preview ? <DevicePreview key={preview.path} device={preview} /> : null}
+				<Panel title="Unassigned cameras" variant="card">
+					{unassigned.map((d) => (
+						<VStack key={`${d.path}:${d.serial}`} gap={3}>
+							<HStack vAlign="center" hAlign="between" wrap="wrap" gap={3}>
+								<VStack gap={1}>
+									<Text weight="semibold" xstyle={common.wrap}>
+										{d.product}
+									</Text>
+									<Text color="secondary" xstyle={common.wrap}>
+										{d.serial ? `Serial ${d.serial}` : 'No serial'}
+										{d.port ? ` · Port ${d.port}` : ''} · {d.path}
+									</Text>
+								</VStack>
+								<HStack vAlign="center" wrap="wrap" gap={3}>
+									<Button
+										label={`${preview === d ? 'Close preview of' : 'Preview'} ${d.path}`}
+										size="sm"
+										aria-expanded={preview === d}
+										onClick={() => {
+											setPreviewPath(preview === d ? undefined : d.path);
+										}}
+									>
+										{preview === d ? 'Close preview' : 'Preview'}
+									</Button>
+									<AssignCamera device={d} cameras={configured} shared={shared.has(d.serial)} edit={edit} />
+								</HStack>
+							</HStack>
+							{preview === d ? <DevicePreview device={d} /> : null}
+						</VStack>
+					))}
+					<datalist id="camera-names">
+						{Object.keys(configured).map((name) => (
+							<option key={name} value={name} />
+						))}
+					</datalist>
 				</Panel>
 			) : null}
-		</>
+			{status.data ? (
+				cameras.length > 0 ? (
+					<Grid columns={{ minWidth: 320, max: 2 }} gap={6}>
+						{cameras.map((c) => (
+							<ClickableCard
+								key={c.name}
+								label={c.name}
+								href={router.buildLocation({ to: '/cameras/$name', params: { name: c.name } }).href}
+								padding={0}
+							>
+								<HStack vAlign="center" hAlign="between" gap={2} paddingInline={4} paddingBlock={3}>
+									<Text weight="semibold" xstyle={common.wrap}>
+										{c.name}
+									</Text>
+									<StateBadge state={c.state} />
+								</HStack>
+								<LiveView camera={c.name} rounded={false} />
+								<HStack vAlign="center" hAlign="between" gap={2} paddingInline={4} paddingBlock={3}>
+									<Text>{c.mode}</Text>
+									<Text weight="semibold">{fmt(c.fps, 0)} FPS</Text>
+								</HStack>
+							</ClickableCard>
+						))}
+					</Grid>
+				) : unassigned.length === 0 ? (
+					<Section maxWidth="42rem" paddingInline={0}>
+						<VStack gap={4}>
+							<Heading level={4} accessibilityLevel={2}>
+								No cameras configured
+							</Heading>
+							<Text as="p">
+								Add cameras to the robot config, or <Link href="/devices">assign a connected device</Link> to a camera
+								name.
+							</Text>
+						</VStack>
+					</Section>
+				) : null
+			) : null}
+			{cameras.length > 0 ? <Field /> : null}
+		</Page>
 	);
 }

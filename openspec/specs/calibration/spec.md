@@ -18,6 +18,12 @@ An area SHALL count as covered only once it has several distinct views that vary
 - **THEN** Spot captures the view, unless nearly all of its corners are in areas already covered
 - **AND** the dashboard shows captured corners in yellow, or green once their area is covered, along with overall coverage
 
+#### Scenario: Improving coverage with a full session
+
+- **WHEN** the session already holds 80 views and the board moves enough for another view
+- **THEN** Spot tries replacing one retained view and keeps the change only if overall coverage increases
+- **AND** a rejected replacement preserves the retained views and any existing solution
+
 #### Scenario: Solving pauses capture
 
 - **WHEN** a user solves
@@ -73,9 +79,14 @@ The default board SHALL be the team's physical calibration board: 15 × 15 squar
 
 ### Requirement: Results become overrides
 
-An applied calibration SHALL be stored as a dashboard override keyed by camera name and resolution, to be copied into the robot's `spot.toml`.
+An applied calibration SHALL be stored as a dashboard override keyed by the camera's device serial and resolution, and also by USB port when the camera has a `port`, to be copied into the robot's `spot.toml`. A calibration SHALL follow its device when the device is assigned to another camera name.
 
 #### Scenario: Applying a calibration
 
 - **WHEN** a user applies a calibration for a camera at 1280x800
-- **THEN** the camera's `calibrations."1280x800"` is overridden and the camera is no longer `uncalibrated` at that resolution
+- **THEN** `devices.<serial>.calibrations."1280x800"` is overridden and the camera is no longer `uncalibrated` at that resolution
+
+#### Scenario: Reassigning a calibrated device
+
+- **WHEN** a calibrated device is assigned to another camera name
+- **THEN** that camera uses the device's calibration

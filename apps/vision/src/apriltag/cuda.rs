@@ -109,9 +109,10 @@ impl Gpu {
 
     /// A level's mask from the last run.
     pub fn mask(&self, level: usize) -> &[u32] {
+        assert!(!self.masks.is_null(), "Gpu::mask called before Gpu::run");
         let (offset, len) = self.spans[level];
-        // SAFETY: the shim's pinned mask buffer holds every level and stays valid until the
-        // next run, which needs `&mut self`.
+        // SAFETY: `self.masks` is non-null after `run` succeeds and the shim's pinned mask buffer
+        // holds every level until the next run, which needs `&mut self`.
         unsafe { std::slice::from_raw_parts(self.masks.add(offset), len) }
     }
 }

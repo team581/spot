@@ -1,8 +1,6 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
-	"extends": ["config:recommended", ":disableRateLimiting", ":automergeBranch", ":prNotPending", "schedule:daily"],
-	"gitIgnoredAuthors": ["114827586+autofix-ci[bot]@users.noreply.github.com"],
-	"labels": ["dependencies"],
+	"extends": ["github>team581/renovate-config", "github>team581/renovate-config:automerge-ci"],
 	"nix": {
 		"enabled": true
 	},
@@ -47,17 +45,6 @@
 			"groupName": "GitHub Actions dependencies",
 			"matchManagers": ["github-actions"],
 			"separateMajorMinor": true
-		},
-		{
-			"automerge": true,
-			"description": "Automerge non-major updates covered by CI",
-			"matchManagers": ["npm", "github-actions", "mise", "asdf"],
-			"matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"]
-		},
-		{
-			"matchDatasources": ["npm"],
-			"minimumReleaseAge": "24 hours"
 		}
-	],
-	"timezone": "America/Los_Angeles"
+	]
 }

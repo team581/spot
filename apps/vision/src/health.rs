@@ -64,6 +64,8 @@ pub struct SpotSnapshot<'a> {
 pub struct CameraSnapshot<'a> {
     pub name: &'a str,
     pub config: &'a CameraConfig,
+    /// Whether the camera's device has a calibration for its mode.
+    pub calibrated: bool,
     /// The matched device, or why there is none.
     pub device: Result<Device, (CameraState, String)>,
     pub streaming: bool,
@@ -153,7 +155,7 @@ impl Cameras {
             self.windows.insert(camera.name.into(), (now, frames));
         }
         let config = camera.config;
-        let calibrated = config.calibration().is_some();
+        let calibrated = camera.calibrated;
         let error = camera.error;
         let (state, error) = match &camera.device {
             Err((state, error)) => (*state, Some(error.clone())),
@@ -189,13 +191,8 @@ mod tests {
     use super::*;
     use crate::config::RobotConfig;
 
-    fn config(calibrated: bool) -> CameraConfig {
-        let calibration = if calibrated {
-            "[cameras.a.calibrations.1280x800]\nfx = 700\nfy = 700\ncx = 640\ncy = 400\ndistortion = [0, 0, 0, 0, 0]\n"
-        } else {
-            ""
-        };
-        let config = RobotConfig::parse(&format!("[cameras.a]\nserial = \"a\"\n{calibration}"));
+    fn config() -> CameraConfig {
+        let config = RobotConfig::parse("[cameras.a]\nserial = \"a\"\n");
         config.unwrap().cameras["a"].clone()
     }
 
@@ -211,10 +208,15 @@ mod tests {
         }
     }
 
-    fn snapshot<'a>(config: &'a CameraConfig, frames: Frames) -> CameraSnapshot<'a> {
+    fn snapshot<'a>(
+        config: &'a CameraConfig,
+        calibrated: bool,
+        frames: Frames,
+    ) -> CameraSnapshot<'a> {
         CameraSnapshot {
             name: "a",
             config,
+            calibrated,
             device: Ok(device()),
             streaming: true,
             error: None,
@@ -227,7 +229,7 @@ mod tests {
             name: name.into(),
             state,
             required,
-            mode: config(true).mode,
+            mode: config().mode,
             calibrated: state != CameraState::Uncalibrated,
             device: None,
             fps: 0.0,
@@ -288,14 +290,14 @@ mod tests {
 
     #[test]
     fn camera_falls_behind_when_it_drops_over_5_percent() {
-        let config = config(true);
+        let config = config();
         let start = Instant::now();
         let second = start + Duration::from_secs(1);
         let frames = |dropped| Frames { captured: 100, processed: 100 - dropped, dropped };
         for (dropped, state) in [(5, CameraState::Streaming), (6, CameraState::FallingBehind)] {
             let mut cameras = Cameras::default();
-            cameras.statuses(start, vec![snapshot(&config, Frames::default())]);
-            let status = cameras.statuses(second, vec![snapshot(&config, frames(dropped))]);
+            cameras.statuses(start, vec![snapshot(&config, true, Frames::default())]);
+            let status = cameras.statuses(second, vec![snapshot(&config, true, frames(dropped))]);
             assert_eq!(status[0].state, state, "{dropped} dropped");
             assert_eq!(status[0].capture_fps, 100.0);
         }
@@ -305,14 +307,13 @@ mod tests {
     fn uncalibrated_and_unstarted_cameras() {
         let mut cameras = Cameras::default();
         let now = Instant::now();
-        let uncalibrated = config(false);
-        let status = cameras.statuses(now, vec![snapshot(&uncalibrated, Frames::default())]);
+        let config = config();
+        let status = cameras.statuses(now, vec![snapshot(&config, false, Frames::default())]);
         assert_eq!(status[0].state, CameraState::Uncalibrated);
         assert_eq!(status[0].error.as_deref(), Some("No calibration for 1280x800"));
 
-        let calibrated = config(true);
         let starting =
-            CameraSnapshot { streaming: false, ..snapshot(&calibrated, Frames::default()) };
+            CameraSnapshot { streaming: false, ..snapshot(&config, true, Frames::default()) };
         let status = cameras.statuses(now, vec![starting]);
         assert_eq!(status[0].state, CameraState::Disconnected);
         assert_eq!(status[0].error.as_deref(), Some("Starting"));

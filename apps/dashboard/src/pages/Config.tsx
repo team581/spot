@@ -1,32 +1,24 @@
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import * as stylex from '@stylexjs/stylex';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
 import { useRef, useState } from 'react';
 import { diffOverrides, overridesFor, parseOverrides } from '../overrides';
 import type { Json, Overrides } from '../overrides';
 import { useConfig, useEditOverrides } from '../queries';
-import { DataList, ErrorText, PageTitle, Panel } from '../components/common';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Textarea } from '@/components/ui/textarea';
+import { DataList, ErrorText, Page, Panel } from '../components/common';
+import { common } from '../components/common.stylex';
+import { styles } from './Config.stylex';
 
-const show = (value: Json | undefined) =>
-	value === undefined ? (
-		<span className="text-muted-foreground">unset</span>
-	) : value === null ? (
-		<span className="text-muted-foreground">removed</span>
-	) : (
-		JSON.stringify(value)
-	);
+const show = (value: Json | undefined) => (
+	<Text type="code" size="sm" textWrap="nowrap" color={value == null ? 'secondary' : undefined}>
+		{value === undefined ? 'unset' : value === null ? 'removed' : JSON.stringify(value)}
+	</Text>
+);
 
 function robotConfig(toml: string | null | undefined) {
 	try {
@@ -54,23 +46,36 @@ function Merged({ toml }: { toml: string }) {
 		<Panel
 			title="Merged config"
 			action={
-				<div className="flex items-center gap-2">
-					<span className="text-xs text-muted-foreground">{copied}</span>
-					<Button variant="outline" size="sm" onClick={() => void copy()} disabled={!toml}>
-						Copy
-					</Button>
-				</div>
+				<HStack vAlign="center" gap={2} wrap="wrap">
+					<span role="status">
+						<Text type="supporting" color="secondary">
+							{copied}
+						</Text>
+					</span>
+					<Button
+						label="Copy"
+						size="sm"
+						onClick={() => void copy()}
+						isDisabled={!toml}
+						tooltip={toml ? undefined : 'No merged config to copy.'}
+					/>
+				</HStack>
 			}
 		>
-			<p className="text-sm text-muted-foreground">The robot config with overrides applied. Copy it into robot code.</p>
-			<Textarea
+			<Text as="p" color="secondary">
+				The robot config with overrides applied. Copy it into robot code.
+			</Text>
+			<TextArea
 				ref={area}
-				readOnly
+				label="Merged config"
+				isLabelHidden
+				isReadOnly
 				value={toml}
 				onFocus={(e) => {
 					e.target.select();
 				}}
-				className="min-h-80 font-mono text-xs"
+				rows={16}
+				controlClassName={stylex.props(styles.toml).className}
 			/>
 		</Panel>
 	);
@@ -78,16 +83,23 @@ function Merged({ toml }: { toml: string }) {
 
 function Paste({ robot, edit }: { robot: Json | undefined; edit: ReturnType<typeof useEditOverrides> }) {
 	const [text, setText] = useState('');
+	const [parseError, setParseError] = useState('');
 	const [error, setError] = useState<Error | null>(null);
+	const disabledReason = edit.isPending
+		? 'Wait for the current config update to finish.'
+		: text.trim()
+			? undefined
+			: 'Paste TOML to apply.';
 	const apply = () => {
 		let target: Overrides;
+		setError(null);
 		try {
 			target = parseOverrides(text);
 		} catch (error_) {
-			setError(error_ instanceof Error ? error_ : new Error(String(error_)));
+			setParseError(error_ instanceof Error ? error_.message : String(error_));
 			return;
 		}
-		setError(null);
+		setParseError('');
 		edit.mutate(() => overridesFor(robot, target), {
 			onError: setError,
 			onSuccess: () => {
@@ -99,21 +111,36 @@ function Paste({ robot, edit }: { robot: Json | undefined; edit: ReturnType<type
 		<Panel
 			title="Paste config"
 			action={
-				<Button size="sm" disabled={!text.trim() || edit.isPending} onClick={apply}>
-					Apply
-				</Button>
+				<Button
+					label="Apply"
+					variant="primary"
+					size="sm"
+					isDisabled={Boolean(disabledReason)}
+					tooltip={disabledReason}
+					onClick={apply}
+				/>
 			}
 		>
-			<p className="text-sm text-muted-foreground">
+			<Text as="p" color="secondary">
 				Replace the config with TOML. It's saved as overrides, so discarding them returns to the robot config.
-			</p>
-			<Textarea
+			</Text>
+			<TextArea
+				label="Paste config"
+				isLabelHidden
+				autoComplete="off"
+				data-1p-ignore
+				data-bwignore="true"
+				data-lpignore="true"
 				value={text}
-				onChange={(e) => {
-					setText(e.target.value);
+				onChange={(value) => {
+					setText(value);
+					setParseError('');
 				}}
 				placeholder="Paste a spot.toml"
-				className="min-h-40 font-mono text-xs"
+				rows={8}
+				status={parseError ? { type: 'error', message: parseError } : undefined}
+				statusVariant="detached"
+				controlClassName={stylex.props(styles.toml).className}
 			/>
 			<ErrorText error={error} />
 		</Panel>
@@ -127,15 +154,24 @@ export default function Config() {
 	const robot = robotConfig(view?.robot_config);
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The backend returns JSON overrides validated against the robot config schema.
 	const differences = diffOverrides(robot, (view?.overrides ?? {}) as Overrides);
+	const discardDisabledReason = edit.isPending
+		? 'Wait for the current config update to finish.'
+		: differences.length === 0
+			? 'No overrides to discard.'
+			: undefined;
 	return (
-		<>
-			<PageTitle>Config</PageTitle>
+		<Page title="Config">
 			<ErrorText error={error} />
 			{view?.error ? (
-				<Alert variant="destructive">
-					<AlertTitle>Config rejected</AlertTitle>
-					<AlertDescription className="whitespace-pre-wrap">{view.error}</AlertDescription>
-				</Alert>
+				<Banner
+					status="error"
+					title="Config rejected"
+					description={
+						<Text type="inherit" color="inherit" xstyle={common.error}>
+							{view.error}
+						</Text>
+					}
+				/>
 			) : null}
 			<Panel title="Source">
 				<DataList
@@ -151,60 +187,63 @@ export default function Config() {
 			</Panel>
 			<Panel
 				title="Overrides"
+				padding={0}
 				action={
-					<AlertDialog open={discarding} onOpenChange={setDiscarding}>
-						<AlertDialogTrigger
-							render={<Button variant="destructive" size="sm" disabled={differences.length === 0 || edit.isPending} />}
-						>
-							Discard overrides
-						</AlertDialogTrigger>
-						<AlertDialogContent>
-							<AlertDialogHeader>
-								<AlertDialogTitle>Discard all dashboard overrides?</AlertDialogTitle>
-								<AlertDialogDescription>Spot will go back to using the robot config as is.</AlertDialogDescription>
-							</AlertDialogHeader>
-							<AlertDialogFooter>
-								<AlertDialogCancel>Cancel</AlertDialogCancel>
-								<AlertDialogAction
-									variant="destructive"
-									onClick={() => {
-										edit.mutate(() => ({}));
-										setDiscarding(false);
-									}}
-								>
-									Discard overrides
-								</AlertDialogAction>
-							</AlertDialogFooter>
-						</AlertDialogContent>
-					</AlertDialog>
+					<Button
+						label="Discard overrides"
+						variant="destructive"
+						size="sm"
+						isDisabled={Boolean(discardDisabledReason)}
+						tooltip={discardDisabledReason}
+						onClick={() => {
+							setDiscarding(true);
+						}}
+					/>
 				}
 			>
 				{differences.length > 0 ? (
-					<Table>
+					<Table aria-label="Overrides" density="compact" hasHover>
 						<TableHeader>
 							<TableRow>
-								<TableHead>Key</TableHead>
-								<TableHead>Robot config</TableHead>
-								<TableHead>Override</TableHead>
+								<TableHeaderCell>Key</TableHeaderCell>
+								<TableHeaderCell>Robot config</TableHeaderCell>
+								<TableHeaderCell>Override</TableHeaderCell>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
 							{differences.map((d) => (
 								<TableRow key={d.path}>
-									<TableCell className="font-mono text-xs">{d.path}</TableCell>
-									<TableCell className="font-mono text-xs">{show(d.before)}</TableCell>
-									<TableCell className="font-mono text-xs">{show(d.after)}</TableCell>
+									<TableCell>
+										<Text type="code" size="sm" textWrap="nowrap">
+											{d.path}
+										</Text>
+									</TableCell>
+									<TableCell>{show(d.before)}</TableCell>
+									<TableCell>{show(d.after)}</TableCell>
 								</TableRow>
 							))}
 						</TableBody>
 					</Table>
 				) : (
-					<p className="text-sm text-muted-foreground">No overrides. Spot is using the robot config as is.</p>
+					<Text as="p" color="secondary">
+						No overrides. Spot is using the robot config as is.
+					</Text>
 				)}
 				<ErrorText error={edit.error} />
 			</Panel>
+			<AlertDialog
+				isOpen={discarding}
+				onOpenChange={setDiscarding}
+				title="Discard all dashboard overrides?"
+				description="Spot will go back to using the robot config as is."
+				actionLabel="Discard overrides"
+				onAction={() => {
+					edit.mutate(() => ({}));
+					setDiscarding(false);
+				}}
+			/>
 			{view ? <Merged toml={view.merged} /> : null}
 			<Paste robot={robot} edit={edit} />
-		</>
+		</Page>
 	);
 }

@@ -46,6 +46,10 @@
         name = "uvcvideo-mjpeg-bandwidth-cap";
         patch = ./uvc-mjpeg-bandwidth-cap.patch;
       }
+      {
+        name = "tools-u128-types";
+        patch = ./tools-u128-types.patch;
+      }
     ];
 
     hardware.graphics.enable = true;

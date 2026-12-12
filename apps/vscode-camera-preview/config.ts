@@ -36,26 +36,37 @@ const cameraSchema = table
 					}),
 				)
 				.prefault({}),
-			calibrations: z.record(z.string(), z.unknown()).default({}),
 		}),
 	)
-	.transform(({ mode, calibrations, ...camera }) => ({
+	.transform((camera) => ({
 		...camera,
-		mode,
 		/** `WIDTHxHEIGHT`, the key calibrations use. */
-		resolution: mode.split('@')[0],
-		/** Resolutions with a calibration. */
-		calibrations: Object.keys(calibrations).toSorted(),
+		resolution: camera.mode.split('@')[0],
 	}));
-const configSchema = z.object({ cameras: z.record(z.string(), cameraSchema).default({}) });
+const calibrations = { calibrations: z.record(z.string(), z.unknown()).default({}) };
+const deviceSchema = z.object({ ...calibrations, ports: z.record(z.string(), z.object(calibrations)).default({}) });
+const configSchema = z.object({
+	cameras: z.record(z.string(), cameraSchema).default({}),
+	devices: z.record(z.string(), deviceSchema).default({}),
+});
 
 /** The parts of robot code's spot.toml the preview shows; Spot validates the whole file. */
-export type PreviewCamera = z.infer<typeof cameraSchema> & { name: string };
+export type PreviewCamera = z.infer<typeof cameraSchema> & {
+	name: string;
+	/** Resolutions with a calibration for the camera's device. */
+	calibrations: string[];
+};
 
 export function parseConfig(text: string): PreviewCamera[] {
 	const result = configSchema.safeParse(parse(text));
 	if (!result.success) {
 		throw new Error(z.prettifyError(result.error));
 	}
-	return Object.entries(result.data.cameras).map(([name, camera]) => Object.assign(camera, { name }));
+	const { cameras, devices } = result.data;
+	return Object.entries(cameras).map(([name, camera]) => {
+		// Calibrations belong to devices, by serial and by port for cameras that share a serial.
+		const device = camera.serial === undefined ? undefined : devices[camera.serial];
+		const found = camera.port === undefined ? device : device?.ports[camera.port];
+		return Object.assign(camera, { calibrations: Object.keys(found?.calibrations ?? {}).toSorted(), name });
+	});
 }
