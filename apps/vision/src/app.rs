@@ -110,6 +110,7 @@ struct Session {
     size: Option<(u32, u32)>,
     latest: View,
     frames: Vec<View>,
+    next_replacement: usize,
     coverage: Coverage,
     /// Whether views are captured automatically as the board moves.
     capturing: bool,
@@ -119,18 +120,52 @@ struct Session {
 }
 
 impl Session {
+    fn new(board: Board) -> Result<Self, String> {
+        Ok(Self {
+            charuco: Arc::new(Mutex::new(Charuco::new(&board)?)),
+            board,
+            size: None,
+            latest: View::default(),
+            frames: Vec::new(),
+            next_replacement: 0,
+            coverage: Coverage::default(),
+            capturing: true,
+            reason: String::new(),
+            solution: None,
+        })
+    }
+
     /// Captures the latest view when it adds coverage.
     fn auto_capture(&mut self) {
         let Some(size) = self.size else { return };
-        match self.coverage.skip_reason(&self.latest, &self.frames, size) {
-            Some(reason) => self.reason = reason,
-            None => {
-                self.frames.push(self.latest.clone());
-                self.coverage = Coverage::new(&self.frames, &self.board, size);
-                self.solution = None;
-                self.reason = "Captured a view".into();
-            }
+        if let Some(reason) = self.coverage.skip_reason(&self.latest, &self.frames, size) {
+            self.reason = reason;
+            return;
         }
+        // Score one replacement per eligible frame instead of rescoring all 80 possibilities.
+        // Keep the newest view last for the motion check.
+        let replaced = if self.frames.len() == calibration::MAX_FRAMES {
+            let index = self.next_replacement;
+            self.next_replacement = (index + 1) % calibration::MAX_FRAMES;
+            Some((index, self.frames.remove(index)))
+        } else {
+            None
+        };
+        self.frames.push(self.latest.clone());
+        let coverage = Coverage::new(&self.frames, &self.board, size);
+        if let Some((index, old)) = replaced {
+            if coverage.progress <= self.coverage.progress {
+                self.frames.pop();
+                self.frames.insert(index, old);
+                self.reason = "Change the board distance or tilt in a yellow or empty area".into();
+                return;
+            }
+            self.reason = "Replaced a view to improve coverage".into();
+        } else {
+            self.reason = "Captured a view".into();
+        }
+        self.coverage = coverage;
+        self.solution = None;
     }
 }
 
@@ -595,17 +630,7 @@ impl App {
             return Err(format!("No camera named {camera:?}"));
         }
         let board = inner.settings.calibration_board.clone();
-        let session = Session {
-            charuco: Arc::new(Mutex::new(Charuco::new(&board)?)),
-            board,
-            size: None,
-            latest: View::default(),
-            frames: Vec::new(),
-            coverage: Coverage::default(),
-            capturing: true,
-            reason: String::new(),
-            solution: None,
-        };
+        let session = Session::new(board)?;
         inner.sessions.insert(camera.to_string(), session);
         self.reconcile(&mut inner);
         drop(inner);
@@ -818,6 +843,33 @@ pub struct CalibrationView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_session_keeps_improving_without_losing_coverage() {
+        let mut session = Session::new(Board::default()).unwrap();
+        let size = (1280, 800);
+        session.size = Some(size);
+        let view = |x: f32, dx: f32, dy: f32| View {
+            ids: (0..28).collect(),
+            corners: (0..28)
+                .map(|i| [x + (i % 14) as f32 * dx, 300.0 + (i / 14) as f32 * dy])
+                .collect(),
+        };
+        session.frames = vec![view(200.0, 30.0, 30.0); calibration::MAX_FRAMES];
+        session.coverage = Coverage::new(&session.frames, &session.board, size);
+        session.latest = view(250.0, 60.0, 40.0);
+        session.auto_capture();
+        let improved = session.coverage.progress;
+        assert!(improved > 0.0);
+        assert_eq!(session.frames.len(), calibration::MAX_FRAMES);
+        assert_eq!(session.frames.last().unwrap().corners, session.latest.corners);
+
+        session.latest = session.frames[0].clone();
+        session.auto_capture();
+        assert_eq!(session.coverage.progress, improved);
+        assert_eq!(session.frames.len(), calibration::MAX_FRAMES);
+        assert_eq!(session.frames.last().unwrap().corners, view(250.0, 60.0, 40.0).corners);
+    }
 
     fn device(serial: &str, port: &str) -> Device {
         Device {

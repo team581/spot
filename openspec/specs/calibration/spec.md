@@ -18,6 +18,12 @@ An area SHALL count as covered only once it has several distinct views that vary
 - **THEN** Spot captures the view, unless nearly all of its corners are in areas already covered
 - **AND** the dashboard shows captured corners in yellow, or green once their area is covered, along with overall coverage
 
+#### Scenario: Improving coverage with a full session
+
+- **WHEN** the session already holds 80 views and the board moves enough for another view
+- **THEN** Spot tries replacing one retained view and keeps the change only if overall coverage increases
+- **AND** a rejected replacement preserves the retained views and any existing solution
+
 #### Scenario: Solving pauses capture
 
 - **WHEN** a user solves

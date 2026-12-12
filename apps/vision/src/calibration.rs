@@ -16,7 +16,7 @@ pub const MIN_FRAMES: usize = 12;
 pub const MIN_CORNERS: usize = 8;
 /// Largest RMS reprojection error, in pixels, of a calibration worth using.
 pub const MAX_RMS: f64 = 1.0;
-/// Most views a session captures.
+/// Most views retained for a solve.
 pub const MAX_FRAMES: usize = 80;
 /// Board movement since the last captured view, as a fraction of the image diagonal, needed
 /// before another view is captured.
@@ -161,9 +161,6 @@ impl Coverage {
     pub fn skip_reason(&self, latest: &View, frames: &[View], size: (u32, u32)) -> Option<String> {
         if latest.corners.len() < MIN_CORNERS {
             return Some("Show the board to the camera".into());
-        }
-        if frames.len() >= MAX_FRAMES {
-            return Some(format!("Captured {MAX_FRAMES} views, the most a session keeps"));
         }
         let covered = latest
             .corners
