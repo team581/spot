@@ -145,6 +145,7 @@ function Player({ replay }: { replay: Replay }) {
 								</Heading>
 							</VStack>
 							<CameraImage
+								roll={config?.cameras?.[name]?.mount?.roll}
 								image={frame?.url}
 								detections={frame ? detectionsAt(replay, name, frame.time, true) : undefined}
 								rounded={false}

@@ -1,40 +1,57 @@
-import * as stylex from '@stylexjs/stylex';
 import type { StyleXStyles } from '@stylexjs/stylex';
 import { useId } from 'react';
 import { useDetections, useImage } from '../live';
 import type { Detections } from '../detections';
-import { feed } from './LiveView.stylex';
+import { useConfig } from '../queries';
 import { MediaFrame } from './MediaFrame';
 
 /** The camera's live image with tag outlines, green where the tag contributed to the pose. */
 export function LiveView({ camera, rounded, xstyle }: { camera: string; rounded?: boolean; xstyle?: StyleXStyles }) {
-	return <CameraImage image={useImage(camera)} detections={useDetections(camera)} rounded={rounded} xstyle={xstyle} />;
+	const roll = useConfig().data?.config?.cameras?.[camera]?.mount?.roll;
+	return (
+		<CameraImage
+			roll={roll}
+			image={useImage(camera)}
+			detections={useDetections(camera)}
+			rounded={rounded}
+			xstyle={xstyle}
+		/>
+	);
 }
 
 /** A camera image with tag outlines, green where the tag contributed to the pose. */
 export function CameraImage({
 	image,
+	roll = 0,
 	detections: d,
 	rounded,
 	xstyle,
 }: {
+	roll?: number;
 	image: string | undefined;
 	detections: Detections | undefined;
 	rounded?: boolean;
 	xstyle?: StyleXStyles;
 }) {
+	// Positive WPILib roll turns the camera's up axis clockwise as seen from behind it.
+	const rotation = roll % 90 === 0 ? roll % 360 : 0;
+	const sideways = rotation % 180 !== 0;
+	const { width, height } = d ?? { width: 16, height: 10 };
+	const [viewWidth, viewHeight] = sideways ? [height, width] : [width, height];
 	const clipPrefix = useId();
 	return (
 		<MediaFrame
-			ratio={d ? d.width / d.height : undefined}
+			ratio={viewWidth / viewHeight}
 			rounded={rounded}
 			xstyle={xstyle}
 			message={image ? undefined : 'Waiting for image'}
 		>
-			{image ? <img src={image} alt="" /> : null}
-			{d ? (
-				<svg viewBox={`0 0 ${d.width} ${d.height}`} {...stylex.props(feed.overlay)}>
-					{d.tags.map((tag, index) => {
+			<svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} aria-hidden="true">
+				<g
+					transform={`translate(${viewWidth / 2} ${viewHeight / 2}) rotate(${rotation}) translate(${-width / 2} ${-height / 2})`}
+				>
+					{image ? <image href={image} width={width} height={height} /> : null}
+					{d?.tags.map((tag, index) => {
 						const points = tag.corners.join(' ');
 						const clipId = `${clipPrefix}-${index}`;
 						const [x, y] = tag.corners[3] ?? [0, 0];
@@ -53,14 +70,20 @@ export function CameraImage({
 									vectorEffect="non-scaling-stroke"
 									clipPath={`url(#${clipId})`}
 								/>
-								<text x={x} y={y - 8} fill={color} fontSize={d.height / 25} fontWeight={600}>
+								<text
+									transform={`translate(${x} ${y}) rotate(${-rotation})`}
+									y={-8}
+									fill={color}
+									fontSize={d.height / 25}
+									fontWeight={600}
+								>
 									{tag.id}
 								</text>
 							</g>
 						);
 					})}
-				</svg>
-			) : null}
+				</g>
+			</svg>
 		</MediaFrame>
 	);
 }

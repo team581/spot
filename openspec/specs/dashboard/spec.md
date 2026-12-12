@@ -21,6 +21,17 @@ The dashboard SHALL opt out of browser and supported password manager autofill f
 The dashboard SHALL show a camera grid with tag overlays, and a 3D field view showing field tags, each camera's robot estimate, the camera on that robot, lines to its tags, and the camera's latest image in front of it, undistorted and placed with its calibration or, without one, the intrinsics Spot assumes for uncalibrated cameras.
 Live and replay camera images SHALL outline detected tags with a two-pixel stroke outside the detected edges, regardless of display scale.
 
+#### Scenario: Camera mounted sideways or upside down
+
+- **WHEN** the mount roll is 90°, 180°, 270°, or an equivalent angle
+- **THEN** the camera grid, camera detail, and replay previews rotate the image and tag outlines clockwise by that angle while keeping tag IDs upright
+- **AND** sideways previews swap width and height to show the full frame
+
+#### Scenario: Other mount angles
+
+- **WHEN** the mount roll is not a multiple of 90°
+- **THEN** the previews show the original orientation
+
 #### Scenario: Checking a mount
 
 - **WHEN** several cameras see tags
