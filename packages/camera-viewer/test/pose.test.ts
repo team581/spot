@@ -15,7 +15,9 @@ function labelled(root: Object3D, text: string): Object3D {
 			found.push(object.parent);
 		}
 	});
+
 	expect(found).toHaveLength(1);
+
 	return found[0];
 }
 const mounted = (pose: Pose) =>
@@ -28,6 +30,7 @@ const expectClose = (actual: Vector3, expected: number[]) => {
 
 test('roll, pitch and yaw rotate a mount like WPILib Rotation3d', () => {
 	expect.assertions(rotations.length * 10);
+
 	for (const { rollPitchYawDeg, worldAxes } of rotations) {
 		const [roll, pitch, yaw] = rollPitchYawDeg;
 		const { quaternion } = mounted({ roll, pitch, yaw });
@@ -46,6 +49,7 @@ const lens = (pose: Pose) => new Vector3(1, 0, 0).applyQuaternion(mounted(pose).
 test('positive pitch points the lens down and positive yaw points it left', () => {
 	expect(lens({ pitch: 15 }).z).toBeLessThan(0);
 	expect(lens({ pitch: -15 }).z).toBeGreaterThan(0);
+
 	expectClose(lens({ yaw: 90 }), [0, 1, 0]);
 });
 
@@ -64,6 +68,7 @@ test('a camera sits on its robot estimate like WPILib Pose3d.transformBy', () =>
 	const field = { length: 16.5, tags: [], width: 8.1 };
 	const body = labelled(buildScene({ cameras: [camera], field, kind: 'field' }).root, 'front');
 	const [x, y, z] = body.getWorldPosition(new Vector3()).toArray();
+
 	expect(x).toBeCloseTo(3, 10);
 	expect(y).toBeCloseTo(2.3, 10);
 	expect(z).toBeCloseTo(0.5, 10);
