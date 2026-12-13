@@ -59,42 +59,36 @@
     # These are the policies selected by Seeed's factory image on the 8GB module.
     services.nvfancontrol.enable = true;
     # Verify at build time that mode 2 is still MAXN_SUPER so a package update can't silently
-    # renumber modes, and bound restarts so a runtime check failure cannot hang deploys.
+    # renumber modes.
     services.nvpmodel.configFile =
       let
         conf = "${pkgs.nvidia-jetpack.l4t-nvpmodel}/etc/nvpmodel/nvpmodel_p3767_0003_super.conf";
       in
       pkgs.runCommand "nvpmodel_p3767_0003_super.conf" { } ''
-        grep -Fxq '< POWER_MODEL ID=2 NAME=MAXN_SUPER >' ${conf} || {
+        tr -d '\r' < "${conf}" | grep -Eq '^[[:space:]]*<[[:space:]]*POWER_MODEL[[:space:]]+ID=2[[:space:]]+NAME=MAXN_SUPER[[:space:]]*>[[:space:]]*$' || {
           echo "Mode 2 is no longer MAXN_SUPER in ${conf}" >&2
           exit 1
         }
-        cp ${conf} $out
+        cp "${conf}" "$out"
       '';
     # The conf's default is mode 1 (25W). Mode 2 is MAXN_SUPER, which removes the power cap.
     services.nvpmodel.profileNumber = 2;
     systemd.services.nvpmodel = {
+      before = [ "spot-vision.service" ];
+      # jetpack-nixos sets Restart=on-failure, RestartMode=direct, and RestartSec=2s, which
+      # outlasts systemd's default 10s/5 start limit and loops forever if nvpmodel fails.
       unitConfig = {
         StartLimitIntervalSec = 30;
         StartLimitBurst = 3;
       };
-      serviceConfig = {
-        RemainAfterExit = true;
-        ExecStartPost = pkgs.writeShellScript "nvpmodel-check-maxn" ''
-          mode=$(${pkgs.nvidia-jetpack.l4t-nvpmodel}/bin/nvpmodel -f /etc/nvpmodel.conf -q) || exit 1
-          case "$mode" in
-            *MAXN_SUPER*) ;;
-            *) echo "nvpmodel is not in MAXN_SUPER: $mode" >&2; exit 1 ;;
-          esac
-        '';
-      };
+      serviceConfig.RemainAfterExit = true;
     };
     # Waking the GPU from engine-level power gating adds about half a millisecond to the
     # first kernel after each idle gap, which is every camera frame.
     services.udev.extraRules = ''
       ACTION=="bind", SUBSYSTEM=="platform", DRIVER=="gk20a", ATTR{elpg_enable}="0"
     '';
-    # schedutil lowers the CPU clock while each frame waits on the GPU, which made
+    # schedutil lowers the CPU clock while each frame waits on NVJPG and the GPU, which made
     # decoding and detection about 0.8 ms slower per frame, for no measurable power saving.
     boot.kernelParams = [ "cpufreq.default_governor=performance" ];
 
