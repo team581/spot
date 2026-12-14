@@ -21,6 +21,11 @@
 			"separateMajorMinor": true
 		},
 		{
+			"matchPackageNames": ["@types/vscode"],
+			"matchUpdateTypes": ["major", "minor"],
+			"enabled": false
+		},
+		{
 			"groupName": "camera viewer dependencies",
 			"matchFileNames": ["packages/camera-viewer/**"],
 			"separateMajorMinor": true
