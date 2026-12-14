@@ -74,6 +74,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/cameras/{name}/stream.mjpg': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Current JPEG frames from a configured camera. */
+		get: operations['camera_stream'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/config': {
 		parameters: {
 			query?: never;
@@ -849,6 +866,31 @@ export interface operations {
 				};
 			};
 			409: {
+				headers: Record<string, unknown>;
+				content: {
+					'text/plain': string;
+				};
+			};
+		};
+	};
+	camera_stream: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				name: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: Record<string, unknown>;
+				content: {
+					'multipart/x-mixed-replace': number[];
+				};
+			};
+			404: {
 				headers: Record<string, unknown>;
 				content: {
 					'text/plain': string;

@@ -8,7 +8,7 @@ The NT4 contract between Spot and robot code: the topics, structs, timestamps, a
 
 ### Requirement: One-way, NT-native protocol
 
-Spot SHALL connect as NT4 client `spot` and SHALL know nothing about the robot beyond its inputs: it MUST NOT read robot state, accept commands, or negotiate tag selection. Outputs SHALL be WPILib structs with published schemas.
+Spot SHALL connect as NT4 client `spot` and SHALL know nothing about the robot beyond its inputs: it MUST NOT read robot state, accept commands, or negotiate tag selection. Spot SHALL publish schemas for all WPILib structs and struct arrays.
 
 #### Scenario: Robot code wants different tags
 
@@ -32,6 +32,33 @@ Spot SHALL publish `struct:SpotStatus` to `/Spot/outputs/status`, a string to `/
 
 - **WHEN** a camera's frame has no usable tags
 - **THEN** nothing is published to that camera's `estimate` topic
+
+### Requirement: Field visualization
+
+For each processed frame, Spot SHALL publish two arrays under `/Spot/outputs/cameras/<name>/` using the frame's capture time.
+
+- `poses` (`struct:Pose3d[]`) contains the primary robot pose.
+- `seen_tags` (`struct:Translation3d[]`) contains the field positions of all tags Spot used to estimate the pose, including tags with IDs above 63.
+
+#### Scenario: Tracking stops
+
+- **WHEN** Spot cannot estimate a pose from a frame or the user removes the camera
+- **THEN** Spot publishes empty arrays on both topics and leaves `estimate` unchanged
+
+#### Scenario: Frames stop arriving
+
+- **WHEN** Spot checks camera status every 250 ms and the latest processed frame is at least 250 ms old
+- **THEN** Spot publishes empty `poses` and `seen_tags` arrays
+
+### Requirement: Camera discovery
+
+Spot SHALL publish each configured camera's MJPEG URL on `/CameraPublisher/<name>/streams` as a single-element `string[]` in CameraServer format (`mjpg:http://<host>:<port>/api/cameras/<name>/stream.mjpg`).
+Spot SHALL serve the same JPEG frames to all viewers at up to 10 FPS.
+
+#### Scenario: Camera removed
+
+- **WHEN** the user removes a camera from the configuration
+- **THEN** Spot publishes an empty `streams` array, closes the camera's streams, and returns HTTP 404 for new requests to its URL
 
 ### Requirement: Capture-time timestamps
 

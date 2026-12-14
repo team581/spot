@@ -32,6 +32,7 @@ fn router() -> OpenApiRouter<Arc<App>> {
         .routes(routes!(status))
         .routes(routes!(devices))
         .routes(routes!(preview))
+        .routes(routes!(camera_stream))
         .routes(routes!(set_serial))
         .routes(routes!(config))
         .routes(routes!(set_overrides))
@@ -94,6 +95,21 @@ async fn preview(
     Query(query): Query<PreviewQuery>,
 ) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
     let frames = app.preview(&query.path).map_err(conflict)?;
+    Ok(mjpeg(frames))
+}
+
+/// Current JPEG frames from a configured camera.
+#[utoipa::path(get, path = "/api/cameras/{name}/stream.mjpg", responses((status = 200, content_type = "multipart/x-mixed-replace", body = Vec<u8>), (status = 404, body = String)))]
+async fn camera_stream(
+    State(app): AppState,
+    Path(name): Path<String>,
+) -> Result<impl axum::response::IntoResponse, StatusCode> {
+    app.camera_stream(&name).map(mjpeg).ok_or(StatusCode::NOT_FOUND)
+}
+
+fn mjpeg(
+    frames: tokio::sync::watch::Receiver<Option<axum::body::Bytes>>,
+) -> impl axum::response::IntoResponse {
     let body = stream::unfold(frames, |mut frames| async move {
         frames.changed().await.ok()?;
         let jpeg = frames.borrow_and_update().clone()?;
@@ -104,13 +120,13 @@ async fn preview(
         Some((Ok::<_, Infallible>([header.as_bytes(), &jpeg, b"\r\n"].concat()), frames))
     })
     .chain(stream::once(async { Ok(b"--spot-frame--\r\n".to_vec()) }));
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, "multipart/x-mixed-replace; boundary=spot-frame"),
             (header::CACHE_CONTROL, "no-store"),
         ],
         Body::from_stream(body),
-    ))
+    )
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]

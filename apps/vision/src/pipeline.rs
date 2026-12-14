@@ -1,14 +1,17 @@
 //! Per-camera capture and processing threads. Capture always replaces the pending frame,
 //! so a slow processor drops frames (counted) instead of adding latency.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+
+use axum::body::Bytes;
+use tokio::sync::watch;
 
 use crate::apriltag::Tag;
 use crate::calibration::View;
 use crate::camera::{self, Device, Frame};
-use crate::config::{Controls, Mode};
+use crate::config::{Controls, FieldLayout, Mode};
 use crate::pose::Estimate;
 use crate::processor::{Processing, Processor};
 
@@ -34,7 +37,7 @@ pub struct FrameResult {
 }
 
 pub trait Sink: Send + Sync + 'static {
-    fn frame(&self, result: FrameResult);
+    fn frame(&self, result: FrameResult, layout: Option<&FieldLayout>);
 }
 
 #[derive(Default)]
@@ -53,6 +56,8 @@ struct Shared {
     wake: Condvar,
     stop: AtomicBool,
     counters: Counters,
+    stream: watch::Sender<Option<Bytes>>,
+    last_processed_us: AtomicI64,
     /// `Ok(true)` while streaming; the last capture error otherwise.
     capture: Mutex<Result<bool, String>>,
     process_error: Mutex<Option<String>>,
@@ -79,6 +84,8 @@ impl Camera {
             wake: Condvar::new(),
             stop: AtomicBool::new(false),
             counters: Counters::default(),
+            stream: watch::Sender::new(None),
+            last_processed_us: AtomicI64::new(0),
             capture: Mutex::new(Ok(false)),
             process_error: Mutex::new(None),
             usb_heavy: Mutex::new(None),
@@ -104,6 +111,15 @@ impl Camera {
 
     pub fn counters(&self) -> &Counters {
         &self.0.counters
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Option<Bytes>> {
+        self.0.stream.subscribe()
+    }
+
+    /// Clear field overlays if capture or processing stops delivering frames.
+    pub fn stale(&self, now_us: i64) -> bool {
+        now_us - self.0.last_processed_us.load(Ordering::Relaxed) >= 250_000
     }
 
     pub fn streaming(&self) -> bool {
@@ -244,6 +260,7 @@ fn capture_loop(shared: &Shared) {
 
 fn process_loop(shared: &Shared, sink: &dyn Sink) {
     let mut processor = Processor::default();
+    let mut last_image = None;
     while !shared.stop.load(Ordering::Relaxed) {
         let frame = {
             let mut slot = shared.slot.lock().unwrap();
@@ -257,19 +274,33 @@ fn process_loop(shared: &Shared, sink: &dyn Sink) {
                 slot = shared.wake.wait_timeout(slot, Duration::from_millis(250)).unwrap().0;
             }
         };
+        // Share the captured JPEG across viewers without queuing frames for slow clients.
+        if shared.stream.receiver_count() > 0
+            && last_image.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(100))
+        {
+            last_image = Some(Instant::now());
+            let _ = shared.stream.send(Some(Bytes::copy_from_slice(&frame.jpeg)));
+        }
         let processing = shared.processing.lock().unwrap().clone();
         let result = processor.process(&frame.jpeg, &processing).map(|processed| {
-            sink.frame(FrameResult {
-                camera: shared.name.clone(),
-                monotonic_us: frame.monotonic_us,
-                jpeg: frame.jpeg,
-                width: processed.width,
-                height: processed.height,
-                detections: processed.detections,
-                used_tags: processed.used_tags,
-                estimate: processed.estimate,
-                charuco: processed.charuco,
-            });
+            if shared.stop.load(Ordering::Relaxed) {
+                return;
+            }
+            shared.last_processed_us.store(frame.monotonic_us, Ordering::Relaxed);
+            sink.frame(
+                FrameResult {
+                    camera: shared.name.clone(),
+                    monotonic_us: frame.monotonic_us,
+                    jpeg: frame.jpeg,
+                    width: processed.width,
+                    height: processed.height,
+                    detections: processed.detections,
+                    used_tags: processed.used_tags,
+                    estimate: processed.estimate,
+                    charuco: processed.charuco,
+                },
+                processing.layout.as_deref(),
+            );
         });
         shared.counters.processed.fetch_add(1, Ordering::Relaxed);
         let error = result.err().map(|e| format!("{e:#}"));

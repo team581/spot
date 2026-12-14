@@ -54,6 +54,24 @@ pub fn spot_estimate(estimate: &Estimate) -> Vec<u8> {
     w.0
 }
 
+pub fn poses(estimate: Option<&Estimate>) -> Vec<u8> {
+    let mut w = Writer::default();
+    if let Some(e) = estimate {
+        pose3d(&mut w, &e.primary.pose);
+    }
+    w.0
+}
+
+pub fn seen_tags(layout: &crate::config::FieldLayout, ids: &[u32]) -> Vec<u8> {
+    let mut w = Writer::default();
+    for id in ids {
+        if let Some(tag) = layout.tags.get(id) {
+            translation3d(&mut w, &tag.translation.vector);
+        }
+    }
+    w.0
+}
+
 fn pose3d(w: &mut Writer, pose: &Isometry3<f64>) {
     translation3d(w, &pose.translation.vector);
     rotation3d(w, &pose.rotation);
@@ -245,6 +263,23 @@ mod tests {
     }
 
     #[test]
+    fn seen_tags_uses_field_positions_even_for_ids_outside_the_bitmask() {
+        let layout = crate::config::FieldLayout {
+            tags: [
+                (70, Isometry3::translation(1.0, 2.0, 3.0)),
+                (4, Isometry3::translation(4.0, 5.0, 6.0)),
+            ]
+            .into(),
+            size: (16.0, 8.0),
+        };
+        let tags = seen_tags(&layout, &[70, 4]);
+        assert_eq!(tags.len(), 48);
+        assert_eq!(decode("Translation3d", &tags[..24])["z"], 3.0);
+        assert_eq!(decode("Translation3d", &tags[24..])["x"], 4.0);
+        assert!(seen_tags(&layout, &[]).is_empty());
+    }
+
+    #[test]
     fn estimate_matches_its_schema() {
         let pose = |x, yaw: f64| {
             Isometry3::from_parts(
@@ -260,6 +295,8 @@ mod tests {
             tag_area: 0.02,
         };
         let fields = decode("SpotEstimate", &spot_estimate(&estimate));
+        assert_eq!(decode("Pose3d", &poses(Some(&estimate)))["translation.x"], 1.0);
+        assert!(poses(None).is_empty());
         assert_eq!(fields["primary.translation.x"], 1.0);
         assert_eq!(fields["primary.rotation.q.w"], 1.0);
         assert_eq!(fields["primary_error"], 0.4);

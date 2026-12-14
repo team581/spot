@@ -111,7 +111,9 @@ async fn main() -> anyhow::Result<()> {
                 .init();
             let version = release.then_some(env!("CARGO_PKG_VERSION"));
             let build = app::Build { version, revision, commit_time };
-            let app = app::App::new(&state_dir, replay.as_deref(), team, build, recorder.clone());
+            let port = listen.iter().find(|a| a.port() == 5800).unwrap_or(&listen[0]).port();
+            let app =
+                app::App::new(&state_dir, replay.as_deref(), team, build, recorder.clone(), port);
             app.start();
             let router = api::app(app, web_dir.as_deref(), docs_dir.as_deref());
             let mut servers = tokio::task::JoinSet::new();

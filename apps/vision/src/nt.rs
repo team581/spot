@@ -24,6 +24,7 @@ const SYNC_SAMPLES: usize = 8;
 
 pub enum NtValue {
     String(String),
+    Strings(Vec<String>),
     Raw(Vec<u8>),
 }
 
@@ -32,12 +33,14 @@ impl NtValue {
         match self {
             NtValue::String(_) => 4,
             NtValue::Raw(_) => 5,
+            NtValue::Strings(_) => 20,
         }
     }
     fn into_msgpack(self) -> Value {
         match self {
             NtValue::String(v) => Value::from(v),
             NtValue::Raw(v) => Value::Binary(v),
+            NtValue::Strings(v) => Value::Array(v.into_iter().map(Value::from).collect()),
         }
     }
 }
@@ -60,6 +63,7 @@ pub struct Nt {
     offset_us: AtomicI64,
     synced: AtomicBool,
     server: Mutex<Option<String>>,
+    local_ip: Mutex<Option<std::net::IpAddr>>,
 }
 
 impl Nt {
@@ -71,6 +75,7 @@ impl Nt {
             offset_us: AtomicI64::new(0),
             synced: AtomicBool::new(false),
             server: Mutex::new(None),
+            local_ip: Mutex::new(None),
         });
         tokio::spawn(run(nt.clone(), rx, servers, handler));
         nt
@@ -78,6 +83,11 @@ impl Nt {
 
     pub fn server(&self) -> Option<String> {
         self.server.lock().unwrap().clone()
+    }
+
+    /// Interface used to reach the NT server, for advertising local HTTP streams.
+    pub fn local_ip(&self) -> Option<std::net::IpAddr> {
+        *self.local_ip.lock().unwrap()
     }
 
     pub fn synced(&self) -> bool {
@@ -118,12 +128,15 @@ async fn run(
                 continue;
             };
             tracing::info!(server = %address, "NetworkTables connected");
+            *nt.local_ip.lock().unwrap() =
+                socket.get_ref().get_ref().local_addr().ok().map(|a| a.ip());
             *nt.server.lock().unwrap() = Some(address.clone());
             handler.connection_changed();
             let result =
                 session(socket, &nt, &mut rx, &mut servers, &*handler, &mut publishers).await;
             nt.synced.store(false, Ordering::Relaxed);
             *nt.server.lock().unwrap() = None;
+            *nt.local_ip.lock().unwrap() = None;
             handler.connection_changed();
             tracing::info!(server = %address, reason = ?result.err(), "NetworkTables disconnected");
             break;

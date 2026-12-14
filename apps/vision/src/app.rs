@@ -171,6 +171,7 @@ impl Session {
 
 pub struct App {
     state_dir: PathBuf,
+    http_port: u16,
     system: crate::system::System,
     build: Build,
     recorder: Arc<Recorder>,
@@ -201,6 +202,7 @@ impl App {
         default_team: Option<u16>,
         build: Build,
         recorder: Arc<Recorder>,
+        http_port: u16,
     ) -> Arc<App> {
         let read = |name: &str| std::fs::read_to_string(state_dir.join(name)).ok();
         let settings = read(SETTINGS)
@@ -210,6 +212,7 @@ impl App {
             read(OVERRIDES).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let app = Arc::new(App {
             state_dir: state_dir.to_path_buf(),
+            http_port,
             system: Default::default(),
             build,
             recorder,
@@ -323,7 +326,20 @@ impl App {
     fn reconcile(self: &Arc<Self>, inner: &mut Inner) {
         let Some(effective) = inner.effective.clone() else { return };
         let config = &effective.config;
-        inner.cameras.retain(|name, _| config.cameras.contains_key(name));
+        inner.cameras.retain(|name, _| {
+            let keep = config.cameras.contains_key(name);
+            if !keep && let Some(nt) = self.nt.get() {
+                let now = monotonic_us();
+                nt.publish(
+                    &format!("/CameraPublisher/{name}/streams"),
+                    "string[]",
+                    NtValue::Strings(vec![]),
+                    now,
+                );
+                publish_field(nt, name, now, vec![], vec![]);
+            }
+            keep
+        });
         for (name, camera) in &config.cameras {
             let target = Target {
                 device: resolve(&inner.devices, camera)
@@ -407,6 +423,21 @@ impl App {
         );
         nt.publish("/Spot/outputs/status", "struct:SpotStatus", NtValue::Raw(status), now);
         nt.publish("/Spot/outputs/error", "string", NtValue::String(error), now);
+        let address = nt.local_ip().map(|ip| std::net::SocketAddr::new(ip, self.http_port));
+        for (name, camera) in &inner.cameras {
+            if let Some(address) = address {
+                let url = format!("mjpg:http://{address}/api/cameras/{name}/stream.mjpg");
+                nt.publish(
+                    &format!("/CameraPublisher/{name}/streams"),
+                    "string[]",
+                    NtValue::Strings(vec![url]),
+                    now,
+                );
+            }
+            if camera.stale(now) {
+                publish_field(nt, name, now, vec![], vec![]);
+            }
+        }
         for camera in &inner.statuses {
             let status = structs::spot_camera_status(camera);
             let topic = format!("/Spot/outputs/cameras/{}/status", camera.name);
@@ -455,6 +486,10 @@ impl App {
                 device: device.clone(),
             })
             .collect()
+    }
+
+    pub fn camera_stream(&self, name: &str) -> Option<watch::Receiver<Option<Bytes>>> {
+        self.inner.lock().unwrap().cameras.get(name).map(Camera::subscribe)
     }
 
     /// Shares one preview capture per device, only while a viewer is connected.
@@ -719,8 +754,23 @@ fn resolve(devices: &[Device], camera: &CameraConfig) -> Result<Device, (CameraS
     }
 }
 
+fn publish_field(nt: &Nt, name: &str, time: i64, poses: Vec<u8>, tags: Vec<u8>) {
+    nt.publish(
+        &format!("/Spot/outputs/cameras/{name}/poses"),
+        "struct:Pose3d[]",
+        NtValue::Raw(poses),
+        time,
+    );
+    nt.publish(
+        &format!("/Spot/outputs/cameras/{name}/seen_tags"),
+        "struct:Translation3d[]",
+        NtValue::Raw(tags),
+        time,
+    );
+}
+
 impl Sink for App {
-    fn frame(&self, result: FrameResult) {
+    fn frame(&self, result: FrameResult, layout: Option<&FieldLayout>) {
         if let Some(view) = &result.charuco
             && let Some(session) =
                 self.inner.lock().unwrap().sessions.get_mut(result.camera.as_ref())
@@ -731,10 +781,22 @@ impl Sink for App {
                 session.auto_capture();
             }
         }
-        if let Some(estimate) = &result.estimate {
-            let topic = format!("/Spot/outputs/cameras/{}/estimate", result.camera);
-            let value = NtValue::Raw(structs::spot_estimate(estimate));
-            self.nt().publish(&topic, "struct:SpotEstimate", value, result.monotonic_us);
+        if let Some(nt) = self.nt.get().filter(|nt| nt.synced()) {
+            let tags = if let Some(estimate) = &result.estimate {
+                let topic = format!("/Spot/outputs/cameras/{}/estimate", result.camera);
+                let value = NtValue::Raw(structs::spot_estimate(estimate));
+                nt.publish(&topic, "struct:SpotEstimate", value, result.monotonic_us);
+                layout.map(|field| structs::seen_tags(field, &result.used_tags)).unwrap_or_default()
+            } else {
+                vec![]
+            };
+            publish_field(
+                nt,
+                &result.camera,
+                result.monotonic_us,
+                structs::poses(result.estimate.as_ref()),
+                tags,
+            );
         }
         self.recorder.frame(result);
     }
@@ -907,7 +969,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn previews_an_unassigned_device_until_it_is_assigned() {
+    async fn switches_from_device_preview_to_camera_stream_on_assignment() {
         let state = std::env::temp_dir().join(format!("spot-preview-{}", std::process::id()));
         let replay = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/regression");
         let app = App::new(
@@ -916,6 +978,7 @@ mod tests {
             None,
             Build { version: None, revision: None, commit_time: None },
             Recorder::new(&state),
+            5800,
         );
         app.tick();
 
@@ -947,7 +1010,21 @@ mod tests {
         })
         .await
         .expect("assigning the device should end the preview");
+        let mut stream = app.camera_stream("side").unwrap();
+        let image = tokio::time::timeout(Duration::from_secs(2), stream.wait_for(Option::is_some))
+            .await
+            .unwrap()
+            .unwrap()
+            .clone()
+            .unwrap();
+        assert_eq!(image, jpeg);
         app.set_overrides(Map::new()).unwrap();
+        assert!(app.camera_stream("side").is_none());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while stream.changed().await.is_ok() {}
+        })
+        .await
+        .expect("removing a camera should end its stream");
         std::fs::remove_dir_all(state).unwrap();
     }
 }

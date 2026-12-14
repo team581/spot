@@ -8,17 +8,34 @@ It publishes nothing until its clock is synced with the NT server.
 
 ## Topics
 
-| Topic                                   | Direction    | Type                      | Contents                                            |
-| --------------------------------------- | ------------ | ------------------------- | --------------------------------------------------- |
-| `/Spot/inputs/config`                   | robot → Spot | `string`                  | [`spot.toml`](../config/) contents                  |
-| `/Spot/inputs/fieldLayout`              | robot → Spot | `string`                  | WPILib `AprilTagFieldLayout` JSON                   |
-| `/Spot/outputs/status`                  | Spot → robot | `struct:SpotStatus`       | Overall status                                      |
-| `/Spot/outputs/error`                   | Spot → robot | `string`                  | Details for a non-`ready` state; empty when `ready` |
-| `/Spot/outputs/cameras/<name>/estimate` | Spot → robot | `struct:SpotEstimate`     | One per frame with usable tags                      |
-| `/Spot/outputs/cameras/<name>/status`   | Spot → robot | `struct:SpotCameraStatus` | Camera status                                       |
-| `/FMSInfo/*`                            | read by Spot |                           | Starts and names recordings                         |
+| Topic                                    | Direction        | Type                      | Contents                                            |
+| ---------------------------------------- | ---------------- | ------------------------- | --------------------------------------------------- |
+| `/Spot/inputs/config`                    | robot → Spot     | `string`                  | [`spot.toml`](../config/) contents                  |
+| `/Spot/inputs/fieldLayout`               | robot → Spot     | `string`                  | WPILib `AprilTagFieldLayout` JSON                   |
+| `/Spot/outputs/status`                   | Spot → robot     | `struct:SpotStatus`       | Overall status                                      |
+| `/Spot/outputs/error`                    | Spot → robot     | `string`                  | Details for a non-`ready` state; empty when `ready` |
+| `/Spot/outputs/cameras/<name>/estimate`  | Spot → robot     | `struct:SpotEstimate`     | One per frame with usable tags                      |
+| `/Spot/outputs/cameras/<name>/status`    | Spot → robot     | `struct:SpotCameraStatus` | Camera status                                       |
+| `/Spot/outputs/cameras/<name>/poses`     | Spot → dashboard | `struct:Pose3d[]`         | Current primary robot pose or an empty array        |
+| `/Spot/outputs/cameras/<name>/seen_tags` | Spot → dashboard | `struct:Translation3d[]`  | Field positions of tags used for that pose          |
+| `/CameraPublisher/<name>/streams`        | Spot → dashboard | `string[]`                | CameraServer MJPEG stream URLs                      |
+| `/FMSInfo/*`                             | read by Spot     |                           | Starts and names recordings                         |
 
-Each estimate's NT timestamp is its frame's capture time, in NT server time.
+Spot timestamps `estimate`, `poses`, and `seen_tags` with the frame's capture time on the NT server's clock.
+
+## DogLog Studio
+
+In the Field widget, add each camera's `poses` and `seen_tags` arrays as **Points**.
+Use the whole arrays so the points disappear when tracking stops.
+To draw lines to the tags, connect the robot's fused pose to each camera's `seen_tags` array.
+
+Spot clears both arrays when a frame yields no pose or you remove the camera.
+If frames stop arriving, Spot clears the arrays after 250–500 ms.
+The `estimate` topic keeps the last successful estimate.
+
+For live video, select the camera by name in the Camera widget.
+Studio gets the URL from NetworkTables and streams MJPEG directly from Spot at up to 10 FPS.
+Each open stream uses additional bandwidth.
 
 ## `SpotEstimate`
 
