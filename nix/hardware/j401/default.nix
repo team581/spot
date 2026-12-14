@@ -58,7 +58,31 @@
 
     # These are the policies selected by Seeed's factory image on the 8GB module.
     services.nvfancontrol.enable = true;
-    services.nvpmodel.configFile = "${pkgs.nvidia-jetpack.l4t-nvpmodel}/etc/nvpmodel/nvpmodel_p3767_0003_super.conf";
+    # Verify at build time that mode 2 is still MAXN_SUPER so a package update can't silently
+    # renumber modes.
+    services.nvpmodel.configFile =
+      let
+        conf = "${pkgs.nvidia-jetpack.l4t-nvpmodel}/etc/nvpmodel/nvpmodel_p3767_0003_super.conf";
+      in
+      pkgs.runCommand "nvpmodel_p3767_0003_super.conf" { } ''
+        tr -d '\r' < "${conf}" | grep -Eq '^[[:space:]]*<[[:space:]]*POWER_MODEL[[:space:]]+ID=2[[:space:]]+NAME=MAXN_SUPER[[:space:]]*>[[:space:]]*$' || {
+          echo "Mode 2 is no longer MAXN_SUPER in ${conf}" >&2
+          exit 1
+        }
+        cp "${conf}" "$out"
+      '';
+    # The conf's default is mode 1 (25W). Mode 2 is MAXN_SUPER, which removes the power cap.
+    services.nvpmodel.profileNumber = 2;
+    systemd.services.nvpmodel = {
+      before = [ "spot-vision.service" ];
+      # jetpack-nixos sets Restart=on-failure, RestartMode=direct, and RestartSec=2s, which
+      # outlasts systemd's default 10s/5 start limit and loops forever if nvpmodel fails.
+      unitConfig = {
+        StartLimitIntervalSec = 30;
+        StartLimitBurst = 3;
+      };
+      serviceConfig.RemainAfterExit = true;
+    };
     # Waking the GPU from engine-level power gating adds about half a millisecond to the
     # first kernel after each idle gap, which is every camera frame.
     services.udev.extraRules = ''
