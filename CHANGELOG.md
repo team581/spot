@@ -1,6 +1,6 @@
 # Changelog
 
-## [2027.0.0](https://github.com/team581/spot/compare/spot-v2026.2.0...spot-v2027.0.0) (2026-12-14)
+## [2026.3.0](https://github.com/team581/spot/compare/spot-v2026.2.0...spot-v2026.3.0) (2026-12-14)
 
 
 ### ⚠ BREAKING CHANGES
