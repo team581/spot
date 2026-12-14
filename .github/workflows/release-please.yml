@@ -14,55 +14,6 @@ permissions:
   contents: read
 
 jobs:
-  marketplace-diagnostics:
-    if: >-
-      github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'ci: compare Marketplace exchange across runners'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, blacksmith-4vcpu-ubuntu-2604]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 2
-    permissions:
-      id-token: write
-    steps:
-      - name: Check Marketplace policy matching without uploading an extension
-        run: |
-          node --input-type=module <<'NODE'
-          const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-          url.searchParams.set('audience', 'marketplace.visualstudio.com');
-          const issued = await fetch(url, {
-            headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
-            redirect: 'error',
-          });
-          if (!issued.ok) throw Error('GitHub status ' + issued.status);
-          const { value } = await issued.json();
-          const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url'));
-          for (const key of [
-            'iss', 'aud', 'sub', 'repository', 'repository_id', 'repository_owner_id',
-            'workflow_ref', 'job_workflow_ref', 'event_name', 'ref', 'environment',
-            'runner_environment', 'iat', 'nbf', 'exp',
-          ]) console.log(key, JSON.stringify(claims[key] ?? null));
-          await new Promise(resolve => setTimeout(resolve, 15000));
-          const response = await fetch('https://marketplace.visualstudio.com/_apis/gallery/token?api-version=7.2-preview.1', {
-            method: 'POST',
-            redirect: 'error',
-            headers: {
-              Accept: 'application/json',
-              Authorization: 'FederatedToken ' + value,
-              'Content-Type': 'application/json',
-              'User-Agent': 'vsce',
-            },
-            body: JSON.stringify({ publisherName: 'team581' }),
-          });
-          console.log('Marketplace status', response.status);
-          for (const key of ['date', 'activityid', 'x-vss-e2eid', 'x-tfs-session', 'x-ms-request-id', 'x-msedge-ref']) {
-            if (response.headers.has(key)) console.log(key, response.headers.get(key));
-          }
-          await response.body?.cancel();
-          if (!response.ok) process.exitCode = 1;
-          NODE
-
   release-please:
     if: ${{ github.event_name == 'push' }}
     runs-on: blacksmith-4vcpu-ubuntu-2604
@@ -92,7 +43,8 @@ jobs:
   publish:
     needs: release-please
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.release_created == 'true') }}
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    # Marketplace rejected the Blacksmith runner’s OIDC token with HTTP 401.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
