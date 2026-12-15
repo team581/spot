@@ -21,6 +21,7 @@ export const fieldView = stylex.create({
 		touchAction: 'none',
 		outlineOffset: -2,
 	},
+	mountCanvas: { aspectRatio: '4 / 3' },
 	// Astryx has no categorical legend marker; a StatusDot would imply semantic status.
 	swatch: {
 		width: spacingVars['--spacing-2'],

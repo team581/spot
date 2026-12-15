@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { MountCalibration } from './MountCalibration';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
@@ -400,42 +402,57 @@ function CameraSession({ camera }: { camera: string }) {
 }
 
 export default function Calibration() {
+	const [mode, setMode] = useState('lens');
+	return (
+		<Page
+			title="Calibration"
+			action={
+				<SegmentedControl label="Calibration type" value={mode} onChange={setMode}>
+					<SegmentedControlItem value="lens" label="Lens" />
+					<SegmentedControlItem value="mounts" label="Mounts" />
+				</SegmentedControl>
+			}
+		>
+			{mode === 'lens' ? <LensCalibration /> : <MountCalibration />}
+		</Page>
+	);
+}
+
+function LensCalibration() {
 	const status = useStatus();
 	const settings = useSettings();
 	const cameras = status.data?.cameras ?? [];
 	const [camera, setCamera] = useState('');
 	const selected = cameras.some((c) => c.name === camera) ? camera : (cameras[0]?.name ?? '');
 	return (
-		<Page title="Calibration">
-			<HStack wrap="wrap" gap={5} vAlign="start">
-				<Panel
-					title="Camera"
-					xstyle={styles.camera}
-					action={
-						<Selector
-							label="Camera"
-							isLabelHidden
-							value={selected || undefined}
-							placeholder=""
-							options={cameras.map((c) => ({ value: c.name, label: `${c.name} · ${c.mode}` }))}
-							onChange={(value) => {
-								setCamera(value ?? '');
-							}}
-						/>
-					}
-				>
-					<CameraPanelBody camera={selected} />
-				</Panel>
-				<Panel title="Board" xstyle={styles.board}>
-					{settings.isError ? (
-						<ErrorText error={settings.error} />
-					) : settings.isPending ? (
-						<Text color="secondary">Loading board settings…</Text>
-					) : (
-						<BoardForm settings={settings.data} />
-					)}
-				</Panel>
-			</HStack>
-		</Page>
+		<HStack wrap="wrap" gap={5} vAlign="start">
+			<Panel
+				title="Camera"
+				xstyle={styles.camera}
+				action={
+					<Selector
+						label="Camera"
+						isLabelHidden
+						value={selected || undefined}
+						placeholder=""
+						options={cameras.map((c) => ({ value: c.name, label: `${c.name} · ${c.mode}` }))}
+						onChange={(value) => {
+							setCamera(value ?? '');
+						}}
+					/>
+				}
+			>
+				<CameraPanelBody camera={selected} />
+			</Panel>
+			<Panel title="Board" xstyle={styles.board}>
+				{settings.isError ? (
+					<ErrorText error={settings.error} />
+				) : settings.isPending ? (
+					<Text color="secondary">Loading board settings…</Text>
+				) : (
+					<BoardForm settings={settings.data} />
+				)}
+			</Panel>
+		</HStack>
 	);
 }

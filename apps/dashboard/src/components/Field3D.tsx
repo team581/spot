@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
@@ -20,6 +21,7 @@ const cameraColor = (names: string[], name: string) =>
 export interface FieldCamera {
 	name: string;
 	config: CameraConfig;
+	ghostPose?: CameraConfig['mount'];
 	/** The camera's device's calibrations, keyed by resolution. */
 	calibrations: Record<string, Calibration>;
 	detections: Detections | undefined;
@@ -56,6 +58,7 @@ function viewerState(field: FieldView | null | undefined, cameras: FieldCamera[]
 	const viewerCameras = cameras.map((c): ViewerCamera => ({
 		name: c.name,
 		pose: c.config.mount ?? {},
+		ghostPose: c.ghostPose,
 		color: `color-data-categorical-${cameraColor(names, c.name)}`,
 		image: cameraImage(c),
 		robot: c.detections?.estimate?.primary ?? null,
@@ -90,25 +93,18 @@ function agreement(cameras: FieldCamera[]) {
 	);
 }
 
-/**
- * The field with each camera's robot estimate in the camera's color, its body on that robot, and
- * lines to the tags it used. The robots overlap when mounts and calibrations agree.
- */
-export function Field3D({
+export function CameraView3D({
 	field,
 	cameras,
-	xstyle,
+	controls,
 }: {
-	field: FieldView | null | undefined;
+	field?: FieldView | null;
 	cameras: FieldCamera[];
-	xstyle?: StyleXStyles;
+	controls?: ReactNode;
 }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const viewer = useRef<SpotViewer>(null);
 	const state = useRef<ViewerState>({ kind: 'robot', mounts: [] });
-	const names = cameras.map((c) => c.name);
-	const offsets = agreement(cameras);
-
 	useEffect(() => {
 		const v = new SpotViewer(canvas.current!, () => state.current);
 		viewer.current = v;
@@ -129,18 +125,42 @@ export function Field3D({
 	});
 
 	return (
-		<VStack gap={3} xstyle={xstyle}>
-			<HStack hAlign="end">
+		<>
+			<HStack hAlign={controls ? 'between' : 'end'} vAlign="center" wrap="wrap" gap={2}>
+				{controls}
 				<Button size="sm" variant="secondary" onClick={() => viewer.current?.reset()} label="Reset view" />
 			</HStack>
 			<div {...stylex.props(fieldView.frame)}>
 				<canvas
 					ref={canvas}
 					tabIndex={0}
-					aria-label="3D field view. Drag to orbit, scroll or W/S to zoom, A/D/Q/E to pan."
-					{...stylex.props(fieldView.canvas)}
+					aria-label={`3D ${field ? 'field' : 'camera mount'} view. Drag to orbit, scroll or W/S to zoom, A/D/Q/E to pan.`}
+					{...stylex.props(fieldView.canvas, controls ? fieldView.mountCanvas : undefined)}
 				/>
 			</div>
+		</>
+	);
+}
+
+/**
+ * The field with each camera's robot estimate in the camera's color, its body on that robot, and
+ * lines to the tags it used. The robots overlap when mounts and calibrations agree.
+ */
+export function Field3D({
+	field,
+	cameras,
+	xstyle,
+}: {
+	field: FieldView | null | undefined;
+	cameras: FieldCamera[];
+	xstyle?: StyleXStyles;
+}) {
+	const names = cameras.map((c) => c.name);
+	const offsets = agreement(cameras);
+
+	return (
+		<VStack gap={3} xstyle={xstyle}>
+			<CameraView3D field={field} cameras={cameras} />
 			<HStack as="ul" wrap="wrap" gap={2}>
 				{cameras.map((c) => {
 					const estimate = c.detections?.estimate;

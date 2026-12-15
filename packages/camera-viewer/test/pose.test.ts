@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { Vector3 } from 'three';
 import type { Object3D } from 'three';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { buildScene } from '../src/index';
 import type { FieldCamera, Pose } from '../src/index';
@@ -67,4 +68,25 @@ test('a camera sits on its robot estimate like WPILib Pose3d.transformBy', () =>
 	expect(x).toBeCloseTo(3, 10);
 	expect(y).toBeCloseTo(2.3, 10);
 	expect(z).toBeCloseTo(0.5, 10);
+});
+
+test('a ghost keeps the original robot-relative pose while the label follows the proposed mount', () => {
+	const { root } = buildScene({
+		kind: 'robot',
+		mounts: [
+			{ name: 'pinned', pose: { x: 0.3 } },
+			{ name: 'left', pose: { x: 0.12, y: 0.25, yaw: 93 }, ghostPose: { x: 0.1, y: 0.24, yaw: 90 } },
+		],
+	});
+	expectClose(labelled(root, 'left').position, [0.12, 0.25, 0]);
+	const ghosts = new Set<Object3D>();
+	root.traverse((object) => {
+		if (object instanceof LineSegments2 && object.material.dashed && object.parent) {
+			ghosts.add(object.parent);
+		}
+	});
+	expect(ghosts.size).toBe(1);
+	const [ghost] = ghosts;
+	expectClose(ghost.position, [0.1, 0.24, 0]);
+	expectClose(new Vector3(1, 0, 0).applyQuaternion(ghost.quaternion), [0, 1, 0]);
 });

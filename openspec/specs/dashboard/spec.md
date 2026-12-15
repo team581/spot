@@ -55,6 +55,31 @@ Live and replay camera images SHALL outline detected tags with a two-pixel strok
 - **THEN** the dashboard shows its live feed without an assignment, an override, or a robot code deploy
 - **AND** the feed stops when the user closes the preview, the device disconnects, or the device is assigned
 
+### Requirement: Relative mount calibration
+
+The Calibration page SHALL let users pin one streaming, lens-calibrated camera at its configured mount and estimate other calibrated mounts from fresh robot poses in the same AprilTag layout.
+It SHALL show current and proposed translations and rotations before saving only selected mounts as overrides.
+
+#### Scenario: Cameras face different tags
+
+- **WHEN** a stationary robot's cameras see different AprilTags in the active layout
+- **THEN** the dashboard expresses each observed camera pose in the pinned camera's estimated robot frame
+- **AND** applying a correction leaves the pinned mount, unselected cameras, and unrelated settings unchanged
+
+#### Scenario: Previewing corrections
+
+- **WHEN** a capture produces proposed mounts
+- **THEN** users can switch between current and proposed camera positions in the same robot-relative 3D view without saving changes
+- **AND** the proposed view overlays the current mounts as translucent cameras with dashed sight lines, without duplicating labels or images
+- **AND** the pinned camera and cameras without proposals stay fixed and appear only once
+- **AND** users can show or hide live feeds projected from the displayed mounts
+
+#### Scenario: Insufficient or unstable observations
+
+- **WHEN** the pinned camera lacks enough stable observations during capture
+- **THEN** no corrections are offered
+- **AND** with a stable reference, each other camera lacking stable observations is individually excluded
+
 ### Requirement: Camera tuning
 
 The dashboard SHALL let users assign connected devices to camera names, and set each camera's mode, exposure, and gain while watching its live view and detections table.

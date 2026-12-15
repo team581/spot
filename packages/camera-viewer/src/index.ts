@@ -32,6 +32,8 @@ export interface CameraImage {
 export interface Mount {
 	name: string;
 	pose: Pose;
+	/** Previous mount to overlay in a robot view, without a second image or label. */
+	ghostPose?: Pose;
 	/** Any CSS color; robot views default to muted, or blue when selected. */
 	color?: string;
 	/** Drawn in the camera's view frustum. */
@@ -156,14 +158,20 @@ function label(parent: THREE.Object3D, text: string, p: number[], color: Color) 
 	parent.add(object);
 }
 /** The camera model with its case in this color, or nothing until it loads. */
-function body(parent: THREE.Object3D, color: Color) {
+function body(parent: THREE.Object3D, color: Color, ghost = false) {
 	if (!cameraModel) {
 		return;
 	}
 	const model = cameraModel.clone();
 	model.traverse((object) => {
-		if (object instanceof THREE.Mesh && object.userData.tinted) {
+		if (object instanceof THREE.Mesh && (ghost || object.userData.tinted)) {
 			object.material = object.material.clone();
+			if (ghost) {
+				object.userData.tinted = true;
+				object.material.transparent = true;
+				object.material.opacity = 0.38;
+				object.material.depthWrite = false;
+			}
 			object.name = color;
 		}
 	});
@@ -208,7 +216,7 @@ function ray(u: number, v: number, { fx, fy, cx, cy, distortion }: CameraImage) 
 	return [x, y];
 }
 /** The undistorted image on a plane in front of the camera, with lines from the lens to its corners. */
-function view(parent: THREE.Object3D, image: CameraImage, color: Color) {
+function view(parent: THREE.Object3D, image: CameraImage, color: Color, ghost?: THREE.Group) {
 	const { bitmap } = image;
 	const [columns, rows] = IMAGE_GRID;
 	const d = IMAGE_DISTANCE;
@@ -246,17 +254,14 @@ function view(parent: THREE.Object3D, image: CameraImage, color: Color) {
 		...Array.from({ length: columns }, (_, i) => at(columns - i, rows)),
 		...Array.from({ length: rows }, (_, j) => at(0, rows - j)),
 	];
-	loop(
-		parent,
-		edge.map((k) => positions[k]),
-		color,
-		1.5,
-	);
-	segments(
-		parent,
-		[at(0, 0), at(columns, 0), at(columns, rows), at(0, rows)].flatMap((k) => [[0, 0, 0], positions[k]]),
-		color,
-	);
+	const outline = edge.map((k) => positions[k]);
+	const rays = [at(0, 0), at(columns, 0), at(columns, rows), at(0, rows)].flatMap((k) => [[0, 0, 0], positions[k]]);
+	loop(parent, outline, color, 1.5);
+	segments(parent, rays, color);
+	if (ghost) {
+		loop(ghost, outline, color, 1.5);
+		segments(ghost, rays, color);
+	}
 }
 function camera(parent: THREE.Object3D, pose: Placed, color: Color, name: string) {
 	const group = posed(parent, pose);
@@ -264,6 +269,23 @@ function camera(parent: THREE.Object3D, pose: Placed, color: Color, name: string
 	arrow(group, [0.7, 0, 0], '', color);
 	label(group, name, [0, 0, 0.02], color);
 	return group;
+}
+function drawGhost(ghost: THREE.Group, color: Color) {
+	body(ghost, color, true);
+	arrow(ghost, [0.7, 0, 0], '', color);
+	// Keep the old sight lines visible even behind the proposed image plane.
+	for (const line of ghost.children) {
+		if (line instanceof LineSegments2) {
+			line.computeLineDistances();
+			line.material.dashed = true;
+			line.material.dashSize = 0.035;
+			line.material.gapSize = 0.025;
+			line.material.transparent = true;
+			line.material.opacity = 0.38;
+			line.material.depthWrite = false;
+			line.material.depthTest = false;
+		}
+	}
 }
 /** Builds the scene in WPILib NWU metres. Needs `document` for labels but no WebGL. */
 export function buildScene(state: ViewerState): Scene {
@@ -326,8 +348,12 @@ export function buildScene(state: ViewerState): Scene {
 		for (const mount of state.mounts) {
 			const color = mount.color ?? (mount.name === state.selectedName ? 'blue' : 'muted-foreground');
 			const group = camera(root, placed(mount.pose), color, mount.name);
+			const ghost = mount.ghostPose && posed(root, placed(mount.ghostPose));
 			if (mount.image) {
-				view(group, mount.image, color);
+				view(group, mount.image, color, ghost);
+			}
+			if (ghost) {
+				drawGhost(ghost, color);
 			}
 		}
 	} else if (field) {

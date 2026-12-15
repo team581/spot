@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FoxgloveClient } from './foxglove';
 import { decodeDetections } from './detections';
-import type { Detections } from './detections';
+import type { Candidate, Detections } from './detections';
 import { decodeImage, useCloseReplaced } from './image';
 
 // The dev server proxies the socket so `dev:jetson` reaches Spot's server too.
@@ -181,4 +181,20 @@ export function useImage(camera: string) {
 		[url],
 	);
 	return url;
+}
+
+/** Subscribe only during a mount capture so a stalled stream can't contribute a cached pose. */
+export function subscribePoses(camera: string, receive: (pose: Candidate) => void) {
+	return foxglove.subscribe(`/${camera}/detections`, (payload) => {
+		let detections: Detections;
+		try {
+			detections = decodeDetections(payload);
+		} catch {
+			return;
+		}
+		const pose = detections?.estimate?.primary;
+		if (pose && [pose.x, pose.y, pose.z, pose.roll, pose.pitch, pose.yaw].every(Number.isFinite)) {
+			receive(pose);
+		}
+	});
 }
