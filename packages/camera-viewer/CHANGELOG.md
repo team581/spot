@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/team581/spot/compare/camera-viewer-v2.1.0...camera-viewer-v2.2.0) (2026-12-16)
+
+
+### Features
+
+* **dashboard:** calibrate camera mounts relative to a pinned camera ([653eae4](https://github.com/team581/spot/commit/653eae47827f2b440dfe370ac812aba987df14ea))
+
 ## [2.1.0](https://github.com/team581/spot/compare/camera-viewer-v2.0.1...camera-viewer-v2.1.0) (2026-11-19)
 
 
