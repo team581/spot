@@ -27,13 +27,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@v1.8.3
-      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
         with:
           cache-workspaces: apps/vision
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.6.2
         with:
           install_args: hk pkl shfmt
-      - uses: voidzero-dev/setup-vp@v1.22.1
+      - uses: voidzero-dev/setup-vp@v1.23.1
         with:
           cache: true
       - name: Mount OpenCV cache
