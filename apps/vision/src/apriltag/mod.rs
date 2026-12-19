@@ -75,6 +75,10 @@ pub struct Detector {
     dense: dense::Cpu,
     #[cfg(feature = "jetson")]
     dense: cuda::Gpu,
+    #[cfg(not(feature = "jetson"))]
+    frame: Vec<u8>,
+    #[cfg(feature = "jetson")]
+    frame: cuda::Frame,
     codebook: Codebook,
     scratch: blobs::Scratch,
     candidates: Vec<blobs::Candidate>,
@@ -98,6 +102,10 @@ impl Detector {
             dense: dense::Cpu::default(),
             #[cfg(feature = "jetson")]
             dense: cuda::Gpu::new(width, height, step, config.min_contrast, NOISE_FACTOR, &levels)?,
+            #[cfg(not(feature = "jetson"))]
+            frame: vec![0; width * height],
+            #[cfg(feature = "jetson")]
+            frame: cuda::Frame::new(width * height)?,
             config,
             width,
             height,
@@ -109,6 +117,27 @@ impl Detector {
             candidates: Vec::new(),
             points: Vec::new(),
         })
+    }
+
+    /// The buffer `detect_frame` reads; on the Jetson the GPU reads it in place.
+    pub fn frame_mut(&mut self) -> &mut [u8] {
+        &mut self.frame
+    }
+
+    /// The last frame decoded into `frame_mut`.
+    pub fn frame(&self) -> &[u8] {
+        &self.frame
+    }
+
+    /// Detects tags in the frame buffer.
+    pub fn detect_frame(&mut self) -> anyhow::Result<Vec<Tag>> {
+        // Moved out so `detect` can borrow the detector mutably.
+        let frame = std::mem::take(&mut self.frame);
+        let view = ImageView::new(&frame, self.width, self.height, self.width)
+            .expect("frame is allocated at the detector's size");
+        let tags = self.detect(&view);
+        self.frame = frame;
+        tags
     }
 
     /// Detects tags in a frame of the detector's size.

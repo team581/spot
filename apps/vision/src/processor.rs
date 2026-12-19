@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use nalgebra::Isometry3;
 
-use crate::apriltag::{self, ImageView, Lens, Tag};
+use crate::apriltag::{self, Lens, Tag};
 use crate::calibration::{Charuco, View};
 use crate::config::{Calibration, CameraConfig, FieldLayout, RobotConfig};
 use crate::decode;
@@ -73,10 +73,10 @@ struct Built {
 impl Processor {
     pub fn process(&mut self, jpeg: &[u8], processing: &Processing) -> anyhow::Result<Processed> {
         let start = Instant::now();
-        let gray = decode::decode(jpeg)?;
-        let decoded = Instant::now();
+        let jpeg = decode::Jpeg::new(jpeg)?;
+        let header = start.elapsed();
 
-        let size = (gray.width, gray.height);
+        let size = jpeg.size();
         let calibration = processing.calibration.as_ref();
         let built = match &mut self.detector {
             Some(built) if built.size == size && built.calibration.as_ref() == calibration => built,
@@ -92,10 +92,10 @@ impl Processor {
                 calibration: calibration.cloned(),
             }),
         };
-        let (width, height) = (size.0 as usize, size.1 as usize);
-        let view = ImageView::new(&gray.pixels, width, height, width)
-            .ok_or_else(|| anyhow::anyhow!("image size mismatch"))?;
-        let detections = built.detector.detect(&view)?;
+        let decoding = Instant::now();
+        jpeg.decode_into(built.detector.frame_mut())?;
+        let decoded = Instant::now();
+        let detections = built.detector.detect_frame()?;
         let detected = Instant::now();
 
         let (used_tags, estimate) = estimate(processing, &detections, size);
@@ -106,7 +106,7 @@ impl Processor {
                 charuco
                     .lock()
                     .unwrap()
-                    .detect(&gray.pixels, size.0, size.1)
+                    .detect(built.detector.frame(), size.0, size.1)
                     .map_err(|e| anyhow::anyhow!("ChArUco: {e}"))?,
             ),
             None => None,
@@ -120,7 +120,7 @@ impl Processor {
             estimate,
             charuco,
             timings: Timings {
-                decode: decoded - start,
+                decode: header + (decoded - decoding),
                 detect: detected - decoded,
                 pose: done - detected,
             },

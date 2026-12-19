@@ -35,11 +35,69 @@ unsafe extern "C" {
         len: i32,
     ) -> i32;
     fn spot_dense_free(dense: *mut Raw);
+    fn spot_frame_new(bytes: usize, error: *mut c_char, len: i32) -> *mut u8;
+    fn spot_frame_free(frame: *mut u8);
 }
 
 fn message(buffer: &[c_char]) -> String {
     // SAFETY: the shim NUL-terminates within the buffer, which starts zeroed.
     unsafe { CStr::from_ptr(buffer.as_ptr()) }.to_string_lossy().into_owned()
+}
+
+/// Pinned host memory the GPU reads in place.
+pub struct Frame {
+    ptr: *mut u8,
+    len: usize,
+}
+
+// SAFETY: the buffer is owned and only reached through `&self` or `&mut self`.
+unsafe impl Send for Frame {}
+
+impl Frame {
+    pub fn new(len: usize) -> anyhow::Result<Self> {
+        let mut error = [0 as c_char; 256];
+        // SAFETY: the error buffer outlives the call, and its length is passed.
+        let ptr = unsafe { spot_frame_new(len, error.as_mut_ptr(), 255) };
+        anyhow::ensure!(!ptr.is_null(), "GPU frame of {len} bytes: {}", message(&error));
+        Ok(Self { ptr, len })
+    }
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self { ptr: std::ptr::null_mut(), len: 0 }
+    }
+}
+
+impl std::ops::Deref for Frame {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        if self.ptr.is_null() {
+            return &[];
+        }
+        // SAFETY: `ptr` holds `len` bytes allocated by `spot_frame_new`, owned by `self`.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
+impl std::ops::DerefMut for Frame {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        if self.ptr.is_null() {
+            return &mut [];
+        }
+        // SAFETY: as in `deref`, and `&mut self` makes this the only reference.
+        unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            // SAFETY: `ptr` came from `spot_frame_new` and is freed once.
+            unsafe { spot_frame_free(self.ptr) }
+        }
+    }
 }
 
 pub struct Gpu {
@@ -150,11 +208,18 @@ mod tests {
                 let mut cpu = Cpu::default();
                 cpu.run(&ImageView::new(&pixels, w, h, w).unwrap(), &levels, 3, 20, 6);
                 let mut gpu = Gpu::new(w, h, 3, 20, 6, &levels).unwrap();
-                gpu.run(&pixels).unwrap();
-                for k in 0..levels.len() {
-                    let differing =
-                        cpu.masks.levels[k].iter().zip(gpu.mask(k)).filter(|(a, b)| a != b).count();
-                    assert_eq!(differing, 0, "{name} noisy={noisy} level {k}");
+                let mut frame = Frame::new(pixels.len()).expect("pinned frame allocates");
+                frame.copy_from_slice(&pixels);
+                for (input, image) in [("uploaded", &pixels[..]), ("in place", &frame[..])] {
+                    gpu.run(image).unwrap_or_else(|e| panic!("{name} {input}: {e}"));
+                    for k in 0..levels.len() {
+                        let differing = cpu.masks.levels[k]
+                            .iter()
+                            .zip(gpu.mask(k))
+                            .filter(|(a, b)| a != b)
+                            .count();
+                        assert_eq!(differing, 0, "{name} noisy={noisy} {input} level {k}");
+                    }
                 }
             }
         }
