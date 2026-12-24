@@ -315,20 +315,20 @@ importers:
         specifier: 7.4.0
         version: 7.4.0
       '@astrojs/markdown-satteri':
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: 0.5.1
+        version: 0.5.1
       '@astrojs/mdx':
-        specifier: 8.2.0
-        version: 8.2.0(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.5.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: 8.2.1
+        version: 8.2.1(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.5.1)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@astrojs/starlight':
-        specifier: 0.43.3
-        version: 0.43.3(@astrojs/markdown-remark@7.4.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)
+        specifier: 0.43.4
+        version: 0.43.4(@astrojs/markdown-remark@7.4.0)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)
       '@team581/starlight-theme':
         specifier: 1.2.0
-        version: 1.2.0(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2))(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 1.2.0(@astrojs/starlight@0.43.4(@astrojs/markdown-remark@7.4.0)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2))(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       astro:
-        specifier: 7.5.2
-        version: 7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+        specifier: 7.5.3
+        version: 7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       pele:
         specifier: 1.13.0
         version: 1.13.0
@@ -473,17 +473,20 @@ packages:
   '@astrojs/internal-helpers@0.14.0':
     resolution: {integrity: sha512-dI8WAjgANroxzmKlAXR33I5TC4vQHy9cwEVvLX92skUE5R8319v/5s2w09dzs/9gF/ygBIixQtycGuLZlqYy2A==}
 
+  '@astrojs/internal-helpers@0.14.1':
+    resolution: {integrity: sha512-Rwzc8NdRBQAaL+G2W9NyyT6BYrVuaBUPrjSF8hKCr3EG2W/74ALLy6hByL59t8XqJ4if9p1gYr8VITX6Cdtzxw==}
+
   '@astrojs/markdown-remark@7.4.0':
     resolution: {integrity: sha512-RdPlfqIu7PNBVtuyNf9rORPq+P2LRrj9BjQyOCcHx4x8PR/ZwTKQE+wtyaBt0/VbPRTBAJEbS2fu9iba923aTQ==}
 
   '@astrojs/markdown-satteri@0.4.10':
     resolution: {integrity: sha512-3h/wheVjZIcP/m295nkiUjOvCsCs6QpvZ3l4BfDU4ghNQcrcFrNVu1+K+I+YT61hH9tuCDQiGdF8QDzfDoG42w==}
 
-  '@astrojs/markdown-satteri@0.5.0':
-    resolution: {integrity: sha512-8uLrQ2oQABeQRyX12y3nGNhcsKb8VTw6y82v3WA4M/AD6yRYrs1eDako7DpTKS0V1Vi4MfC4SwTxQEhBsOCmbQ==}
+  '@astrojs/markdown-satteri@0.5.1':
+    resolution: {integrity: sha512-/KvJQeFv9nqvdQnG1/8QsLcg2zWlodEFEF/s8b6eykvIIiTaFMA2GzMUOz+bWudAMxuon36/obs9LnhRIjUI+g==}
 
-  '@astrojs/mdx@8.2.0':
-    resolution: {integrity: sha512-XUxNqGHcAx3zmrKhPlpHvyI3xlZqSfGSNSebXCFbkkxdSddlTH9APkii6p2TkOd7f3lGO7UkIGZR7Yo3eGAaPg==}
+  '@astrojs/mdx@8.2.1':
+    resolution: {integrity: sha512-cw3U2HqVW/stkL8o+tWho8C5UqdU1XBDQ9IAGzou/bDmSktQV5wVpulZps0Rcd2j85UYaFRn52yK8YkyqHcTtA==}
     engines: {node: '>=22.23.4'}
     peerDependencies:
       '@astrojs/markdown-remark': ^7.3.0
@@ -497,14 +500,14 @@ packages:
     resolution: {integrity: sha512-jMrUEpFDarDO1KWPvVc9eSa8DSfwBlwEOHwX+8zvZQpiqXRGDxFnOXHsYqV6DP7w+0qIgTr98gS1GdQlm8ypWg==}
     engines: {node: '>=22.23.4'}
 
-  '@astrojs/runtime@0.1.4':
-    resolution: {integrity: sha512-4ZeG5sIkDbEOss5b++TBTv1nm8Fo6Pal1UWJkyuPQdWrzCdBy0N6A2Am8dGJDXNw0fuGlTWRbdY8N7D99r5Dvw==}
+  '@astrojs/runtime@0.1.5':
+    resolution: {integrity: sha512-2smueWkFk4XpGB7z9a5k5BIExf4U+1bB8fivFC2tHApTsgUeVMFNS4V90AdJJjhTdYMPPApyEnMMT786hejfrg==}
 
   '@astrojs/sitemap@3.7.4':
     resolution: {integrity: sha512-LbKNC24bdUWcQf/pThB6qLlSqHojxGjZDURIzFocY8rlWnAn2t74nnhnK6S5x0NHriHoAduLEpVjRykmeGiVvA==}
 
-  '@astrojs/starlight@0.43.3':
-    resolution: {integrity: sha512-/VsF4gyWoJeoVvjWe40xHrL6b7SOWX72UPbvaVb8jeMso9GVWn9zY2OxjLWZLHr899D2fy+l9szFGsti3mfFvA==}
+  '@astrojs/starlight@0.43.4':
+    resolution: {integrity: sha512-rykVQSfSuXYknY2rMJlNvFBtNEFDU8WJV1eZJC67k7MF3WmyfPc5CIj7GjW6+1J5CKQ3w+vLyStVJgWfor/ECQ==}
     peerDependencies:
       '@astrojs/markdown-remark': ^7.3.0
       astro: ^7.2.10
@@ -519,8 +522,8 @@ packages:
   '@astrojs/ts-content-mapper@0.2.1':
     resolution: {integrity: sha512-RivmaL3S0R1I39rmCOiFJW/K511XXlDJMXyOrMeL/DPJpictXsT+F7qmRqSCYPghAj5sel65uqqR2vmmrkGrzQ==}
 
-  '@astrojs/vite-plugin-astro@0.1.6':
-    resolution: {integrity: sha512-9laWQl3bdFA9+toRDiETUiYIggNZvWy3GeP0Jf6tIpuueHo6DBvuZ1ss2Azsnhpgx7YYh4cdH/lwWXttbcdwXw==}
+  '@astrojs/vite-plugin-astro@0.1.8':
+    resolution: {integrity: sha512-0Vv7mdFsYnW8ubPxa+5Qbp/QBrG1q1T10ZoVyT/O2RM+3ZgQLvMKljWyx3EMrO6yQTY3smIMVjnkN0ff10PB0w==}
     peerDependencies:
       vite: ^8.3.3
 
@@ -4427,8 +4430,8 @@ packages:
     peerDependencies:
       astro: ^4.0.0-beta || ^5.0.0-beta || ^3.3.0 || ^6.0.0-beta || ^7.0.0
 
-  astro@7.5.2:
-    resolution: {integrity: sha512-LqQvANKB4lwqc3mJc45R5flT/8P0djALYpJoZTnmb+8SNDgJHkvhB4NeMSjESDy3Pnk4T0LcshjbFYHcnst62g==}
+  astro@7.5.3:
+    resolution: {integrity: sha512-R1V4+xE3ktJz8q1Tq8237oboYMC28Fh38t0pUx/A7NycT7e+GiAqh77aKHD2NzmG89UqgXYXbAz/cN0JSsraaA==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
     hasBin: true
     peerDependencies:
@@ -5169,9 +5172,6 @@ packages:
   hast-util-to-estree@3.1.3:
     resolution: {integrity: sha512-48+B/rJWAp0jamNbAAf9M7Uf//UVqAoMmgXhBdxTDJLGKY+LRnZ99qcG+Qjl5HfMpYNzS5v4EAwVEF34LeAj7w==}
 
-  hast-util-to-html@9.0.6:
-    resolution: {integrity: sha512-1SZUxCN3TtJAE7e2BQN2MBHsoZ1gnmi9GoCP5Di59CSWptIezSAW09yDZyVbanb78V9eCwrKqdQsjtfVTxYHWA==}
-
   hast-util-to-html@9.0.7:
     resolution: {integrity: sha512-HYNDA3qdnzUPitY/LcQm1nWs8z0cWFNH1Nz09jdI/tXifAqF7h3+jrLl4S/b9Mi4VSjn0Dsn54ctuTV6zhBthA==}
 
@@ -5183,9 +5183,6 @@ packages:
 
   hast-util-to-string@3.0.1:
     resolution: {integrity: sha512-XelQVTDWvqcl3axRfI0xSeoVKzyIFPwsAGSLIsKdJKQMXDYJS4WYrBNF/8J7RdhIcFI2BOHgAifggsvsxp/3+A==}
-
-  hast-util-to-text@4.0.3:
-    resolution: {integrity: sha512-5yrlWOvGFs6CqHriUpSsNrjzT/Tdo+IOQudbznxOn8K5qblp18MJyzOg8IgDOKQ8MYgQcJA7SusuCjSpDr8mSA==}
 
   hast-util-to-text@4.0.5:
     resolution: {integrity: sha512-zQdBtSMatDIbQeO3FuKwl6O+FAol/HtTa8lT4HYd1+w+t+yYqcySxpj9k7+VBNnXBuHiD/ctVUJgyEgIZB2a9Q==}
@@ -7249,7 +7246,7 @@ snapshots:
       '@types/mdast': 4.0.4
       picomatch: 4.0.7
       retext-smartypants: 6.2.0
-      shiki: 4.6.0
+      shiki: 4.6.1
       smol-toml: 1.9.1
       unified: 11.0.5
       yaml: 2.9.1
@@ -7261,6 +7258,17 @@ snapshots:
       picomatch: 4.0.7
       retext-smartypants: 6.2.0
       shiki: 4.6.0
+      smol-toml: 1.9.1
+      unified: 11.0.5
+      yaml: 2.9.1
+
+  '@astrojs/internal-helpers@0.14.1':
+    dependencies:
+      '@types/hast': 3.0.5
+      '@types/mdast': 4.0.4
+      picomatch: 4.0.7
+      retext-smartypants: 6.2.0
+      shiki: 4.6.1
       smol-toml: 1.9.1
       unified: 11.0.5
       yaml: 2.9.1
@@ -7299,27 +7307,27 @@ snapshots:
       github-slugger: 2.0.0
       satteri: 0.11.7
 
-  '@astrojs/markdown-satteri@0.5.0':
+  '@astrojs/markdown-satteri@0.5.1':
     dependencies:
-      '@astrojs/internal-helpers': 0.14.0
+      '@astrojs/internal-helpers': 0.14.1
       '@astrojs/prism': 4.1.2
       github-slugger: 2.0.0
       satteri: 0.11.7
 
-  '@astrojs/mdx@8.2.0(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.4.10)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@astrojs/mdx@8.2.1(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.4.10)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@astrojs/internal-helpers': 0.14.0
+      '@astrojs/internal-helpers': 0.14.1
       '@astrojs/markdown-satteri': 0.4.10
-      astro: 7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      astro: 7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       es-module-lexer: 3.0.5
     optionalDependencies:
       '@astrojs/markdown-remark': 7.4.0
 
-  '@astrojs/mdx@8.2.0(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.5.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@astrojs/mdx@8.2.1(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.5.1)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@astrojs/internal-helpers': 0.14.0
-      '@astrojs/markdown-satteri': 0.5.0
-      astro: 7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      '@astrojs/internal-helpers': 0.14.1
+      '@astrojs/markdown-satteri': 0.5.1
+      astro: 7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       es-module-lexer: 3.0.5
     optionalDependencies:
       '@astrojs/markdown-remark': 7.4.0
@@ -7328,7 +7336,7 @@ snapshots:
     dependencies:
       prismjs: 1.30.0
 
-  '@astrojs/runtime@0.1.4':
+  '@astrojs/runtime@0.1.5':
     dependencies:
       '@oslojs/encoding': 1.1.0
       clsx: 2.1.1
@@ -7338,20 +7346,20 @@ snapshots:
       sitemap: 9.0.1
       zod: 4.6.7
 
-  '@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)':
+  '@astrojs/starlight@0.43.4(@astrojs/markdown-remark@7.4.0)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)':
     dependencies:
       '@astrojs/markdown-satteri': 0.4.10
-      '@astrojs/mdx': 8.2.0(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.4.10)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@astrojs/mdx': 8.2.1(@astrojs/markdown-remark@7.4.0)(@astrojs/markdown-satteri@0.4.10)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@astrojs/sitemap': 3.7.4
       '@pagefind/default-ui': 1.6.0
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
-      astro: 7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-      astro-expressive-code: 0.44.3(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      astro: 7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      astro-expressive-code: 0.44.3(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       bcp-47: 2.1.2
       hast-util-format: 1.1.0
       hast-util-select: 6.0.4
-      hast-util-to-html: 9.0.6
+      hast-util-to-html: 9.0.7
       hast-util-to-string: 3.0.1
       hastscript: 9.0.3
       i18next: 27.2.9(typescript@7.1.2)
@@ -7385,15 +7393,15 @@ snapshots:
       '@astrojs/astro2tsx': 0.1.6
       vscode-jsonrpc: 10.0.2
 
-  '@astrojs/vite-plugin-astro@0.1.6(@typescript-eslint/types@8.72.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@astrojs/vite-plugin-astro@0.1.8(@typescript-eslint/types@8.72.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.72.2)
-      '@astrojs/internal-helpers': 0.14.0
-      '@astrojs/runtime': 0.1.4
+      '@astrojs/internal-helpers': 0.14.1
+      '@astrojs/runtime': 0.1.5
       common-ancestor-path: 2.0.0
       devalue: 6.0.4
       magic-string: 1.4.5
-      rolldown: 1.4.0
+      rolldown: 1.5.1
       smol-toml: 1.9.1
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       zod: 4.6.7
@@ -7988,14 +7996,14 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.11.1
       '@emnapi/runtime': 1.11.1
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
     optional: true
 
   '@bruits/satteri-wasm32-wasi@0.11.7':
     dependencies:
       '@emnapi/core': 1.11.1
       '@emnapi/runtime': 1.11.1
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
     optional: true
 
   '@bruits/satteri-win32-arm64-msvc@0.10.5':
@@ -8255,11 +8263,11 @@ snapshots:
     dependencies:
       '@ctrl/tinycolor': 4.2.2
       hast-util-select: 6.0.4
-      hast-util-to-html: 9.0.6
-      hast-util-to-text: 4.0.3
+      hast-util-to-html: 9.0.7
+      hast-util-to-text: 4.0.5
       hastscript: 9.0.3
-      postcss: 8.5.33
-      postcss-nested: 7.0.2(postcss@8.5.33)
+      postcss: 8.5.35
+      postcss-nested: 7.0.2(postcss@8.5.35)
       unist-util-visit: 5.2.0
       unist-util-visit-parents: 6.1.0
 
@@ -8270,7 +8278,7 @@ snapshots:
   '@expressive-code/plugin-shiki@0.44.3':
     dependencies:
       '@expressive-code/core': 0.44.3
-      shiki: 4.6.0
+      shiki: 4.6.1
 
   '@expressive-code/plugin-text-markers@0.44.3':
     dependencies:
@@ -8536,13 +8544,6 @@ snapshots:
       '@napi-rs/keyring-win32-ia32-msvc': 1.3.0
       '@napi-rs/keyring-win32-x64-msvc': 1.3.0
 
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
-    dependencies:
-      '@emnapi/core': 1.11.1
-      '@emnapi/runtime': 1.11.1
-      '@tybys/wasm-util': 0.10.4
-    optional: true
-
   '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)':
     dependencies:
       '@emnapi/core': 1.11.2
@@ -8555,6 +8556,13 @@ snapshots:
       '@emnapi/core': 2.0.0-beta.3
       '@emnapi/runtime': 2.0.0-beta.3
       '@tybys/wasm-util': 0.10.4
+
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
+    dependencies:
+      '@emnapi/core': 1.11.1
+      '@emnapi/runtime': 1.11.1
+      '@tybys/wasm-util': 0.10.4
+    optional: true
 
   '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)':
     dependencies:
@@ -9545,11 +9553,11 @@ snapshots:
     optionalDependencies:
       '@astryxdesign/cli': 0.7.17(@astryxdesign/core@0.7.17(@stylexjs/stylex@0.19.2)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
 
-  '@team581/starlight-theme@1.2.0(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2))(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@team581/starlight-theme@1.2.0(@astrojs/starlight@0.43.4(@astrojs/markdown-remark@7.4.0)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2))(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@astrojs/starlight': 0.43.3(@astrojs/markdown-remark@7.4.0)(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)
+      '@astrojs/starlight': 0.43.4(@astrojs/markdown-remark@7.4.0)(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)
       '@fontsource-variable/source-sans-3': 5.3.1
-      astro: 7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      astro: 7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -9715,7 +9723,7 @@ snapshots:
 
   '@types/sax@1.2.7':
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.2
 
   '@types/stats.js@0.17.4': {}
 
@@ -10497,20 +10505,20 @@ snapshots:
 
   astring@1.9.0: {}
 
-  astro-expressive-code@0.44.3(astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  astro-expressive-code@0.44.3(astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
-      astro: 7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      astro: 7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       rehype-expressive-code: 0.44.3
       url-extras: 0.1.0
 
-  astro@7.5.2(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
+  astro@7.5.3(@astrojs/markdown-remark@7.4.0)(@azure/identity@4.14.1)(@types/node@26.6.12)(@typescript-eslint/types@8.72.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.72.2)
-      '@astrojs/internal-helpers': 0.14.0
-      '@astrojs/markdown-satteri': 0.5.0
-      '@astrojs/runtime': 0.1.4
+      '@astrojs/internal-helpers': 0.14.1
+      '@astrojs/markdown-satteri': 0.5.1
+      '@astrojs/runtime': 0.1.5
       '@astrojs/telemetry': 3.4.2
-      '@astrojs/vite-plugin-astro': 0.1.6(@typescript-eslint/types@8.72.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@astrojs/vite-plugin-astro': 0.1.8(@typescript-eslint/types@8.72.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.0
       '@oslojs/encoding': 1.1.0
@@ -11433,20 +11441,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  hast-util-to-html@9.0.6:
-    dependencies:
-      '@types/hast': 3.0.5
-      '@types/unist': 3.0.3
-      ccount: 2.0.1
-      comma-separated-tokens: 2.0.3
-      hast-util-whitespace: 3.0.0
-      html-void-elements: 3.0.0
-      mdast-util-to-hast: 13.2.1
-      property-information: 7.2.0
-      space-separated-tokens: 2.0.2
-      stringify-entities: 4.0.4
-      zwitch: 2.0.4
-
   hast-util-to-html@9.0.7:
     dependencies:
       '@types/hast': 3.0.5
@@ -11492,10 +11486,6 @@ snapshots:
       zwitch: 2.0.4
 
   hast-util-to-string@3.0.1:
-    dependencies:
-      '@types/hast': 3.0.5
-
-  hast-util-to-text@4.0.3:
     dependencies:
       '@types/hast': 3.0.5
 
@@ -12858,9 +12848,9 @@ snapshots:
 
   pngjs@7.0.0: {}
 
-  postcss-nested@7.0.2(postcss@8.5.33):
+  postcss-nested@7.0.2(postcss@8.5.35):
     dependencies:
-      postcss: 8.5.33
+      postcss: 8.5.35
       postcss-selector-parser: 7.1.7
 
   postcss-selector-parser@7.1.7:
