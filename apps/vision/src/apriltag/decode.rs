@@ -4,11 +4,11 @@ use super::geometry::{Homography, Vec2};
 use super::image::ImageView;
 
 /// Bit positions in tag cells, MSB first, as upstream AprilTag lays out tag36h11.
-const BIT_X: [i8; 36] = [
+pub(super) const BIT_X: [i8; 36] = [
     1, 2, 3, 4, 5, 2, 3, 4, 3, 6, 6, 6, 6, 6, 5, 5, 5, 4, 6, 5, 4, 3, 2, 5, 4, 3, 4, 1, 1, 1, 1, 1,
     2, 2, 2, 3,
 ];
-const BIT_Y: [i8; 36] = [
+pub(super) const BIT_Y: [i8; 36] = [
     1, 1, 1, 1, 1, 2, 2, 2, 3, 1, 2, 3, 4, 5, 2, 3, 4, 3, 6, 6, 6, 6, 6, 5, 5, 5, 4, 6, 5, 4, 3, 2,
     5, 4, 3, 4,
 ];
