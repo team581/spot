@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026.4.0](https://github.com/team581/spot/compare/spot-v2026.3.0...spot-v2026.4.0) (2026-12-25)
+
+
+### Features
+
+* **dashboard:** calibrate camera mounts relative to a pinned camera ([653eae4](https://github.com/team581/spot/commit/653eae47827f2b440dfe370ac812aba987df14ea))
+* **vision:** publish camera streams and field overlays for DogLog Studio ([6010d0f](https://github.com/team581/spot/commit/6010d0f4671bfb68f26b01842ceac093323473a8))
+
+
+### Bug Fixes
+
+* **deps:** update documentation dependencies ([#101](https://github.com/team581/spot/issues/101)) ([542a7b6](https://github.com/team581/spot/commit/542a7b61cf6f93e6156a1aad6aa74fb0129b8b43))
+* **deps:** update documentation dependencies ([#99](https://github.com/team581/spot/issues/99)) ([e1ad4c9](https://github.com/team581/spot/commit/e1ad4c9060b4b149376d878bc90f48237619c8f3))
+
 ## [2026.3.0](https://github.com/team581/spot/compare/spot-v2026.2.0...spot-v2026.3.0) (2026-12-14)
 
 
