@@ -34,7 +34,7 @@ jobs:
       spot_release_created: ${{ steps.release.outputs.release_created }}
       spot_tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5.0.2
+      - uses: googleapis/release-please-action@v5.0.4
         id: release
         with:
           config-file: release-please-config.json
@@ -67,7 +67,7 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_ENV, `VSIX=spot-camera-preview-${version}.vsix\n`);
           NODE
-      - uses: voidzero-dev/setup-vp@v1.22.1
+      - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           cache: true
       - run: pnpm --filter spot-camera-preview... check
