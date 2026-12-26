@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: useblacksmith/checkout@v1.8.3
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install_args: hk pkl
       - run: hk check --all --step pkl-format --step hk-validate
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: useblacksmith/checkout@v1.8.3
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install_args: hk shellcheck shfmt
       - run: hk check --all --step shfmt --step shellcheck
@@ -98,10 +98,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: useblacksmith/checkout@v1.8.3
-      - uses: voidzero-dev/setup-vp@v1.22.1
+      - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           cache: true
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install_args: hk
       - name: Check generated Protobuf bindings
@@ -134,10 +134,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@v1.8.3
-      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
         with:
           cache-workspaces: apps/vision
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.7.1
         with:
           install_args: hk
       - name: Mount OpenCV cache
@@ -169,7 +169,7 @@ jobs:
           nix-env --profile "$root/vision" --delete-generations old
       - run: nix develop .#vision --command hk check --all --step cargo-fmt --step clippy
       - run: nix develop .#vision --command mise run test:rust
-      - uses: voidzero-dev/setup-vp@v1.22.1
+      - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           cache: true
       - name: Check generated API types and config schema
