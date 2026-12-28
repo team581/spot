@@ -41,7 +41,7 @@ It SHALL also always have IPv4 (`169.254.0.0/16`) and IPv6 (`fe80::/64`) link-lo
 
 ### Requirement: Service ports
 
-The dashboard SHALL be served on ports 80 and 5800, with the HTTP API at `/api/` and the docs at `/docs/`, and live views SHALL be served over a Foxglove WebSocket on port 5801.
+The dashboard SHALL be served on ports 80 and 5800, with the HTTP API at `/api/` and the docs at `/docs/`, and live views SHALL be served over a WebSocket on port 5801.
 Both services SHALL accept IPv4 and IPv6 connections.
 
 #### Scenario: Opening the dashboard

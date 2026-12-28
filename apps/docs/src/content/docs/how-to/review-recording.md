@@ -13,9 +13,10 @@ Spot records every match and robot enable on its own.
 3. Press <kbd>Space</kbd> to play and pause.
    The **Field** view shows each camera's estimates, next to its images with tag outlines.
 
-## Open in Foxglove
+## Open in DogLog Studio
 
-Choose the recording's name to download the MCAP file, then open it in [Foxglove](https://foxglove.dev/).
+1. Choose the recording's name to download the WPILOG file.
+2. Open the file in DogLog Studio and select the camera under `/Cameras`.
 
 ## Compare with robot logs
 

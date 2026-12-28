@@ -42,6 +42,7 @@ impl Processing {
 }
 
 pub struct Processed {
+    pub gray: Vec<u8>,
     pub width: u32,
     pub height: u32,
     pub detections: Vec<Tag>,
@@ -113,6 +114,7 @@ impl Processor {
         };
 
         Ok(Processed {
+            gray: gray.pixels,
             width: size.0,
             height: size.1,
             detections,

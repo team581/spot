@@ -250,7 +250,7 @@ impl App {
         let recorder = self.recorder.clone();
         tokio::spawn(async move {
             if let Err(error) = recorder.serve().await {
-                tracing::error!(%error, "could not start the Foxglove server");
+                tracing::error!(%error, "could not start the live camera server");
             }
         });
         let app = self.clone();

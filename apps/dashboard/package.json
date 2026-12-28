@@ -13,19 +13,17 @@
 		"lint:fix": "vp lint --fix",
 		"react-doctor": "react-doctor",
 		"test": "vp test",
-		"generate:api": "cargo run -q --manifest-path ../vision/Cargo.toml -- openapi | pnpm dlx --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript --default-non-nullable=false -o src/api.gen.ts && vp lint --fix src/api.gen.ts && vp fmt src/api.gen.ts",
-		"generate:protobuf": "buf generate && vp fmt src/gen"
+		"generate:api": "cargo run -q --manifest-path ../vision/Cargo.toml -- openapi | pnpm dlx --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript --default-non-nullable=false -o src/api.gen.ts && vp lint --fix src/api.gen.ts && vp fmt src/api.gen.ts"
 	},
 	"dependencies": {
 		"@astryxdesign/core": "0.7.17",
-		"@bufbuild/protobuf": "2.17.0",
-		"@mcap/core": "2.4.0",
 		"@spot/camera-viewer": "workspace:*",
 		"@stylexjs/stylex": "0.19.2",
 		"@tanstack/react-form": "1.33.5",
 		"@tanstack/react-query": "5.108.4",
 		"@tanstack/react-router": "1.170.46",
 		"@team581/astryx-theme": "1.1.1",
+		"h264decoder": "1.0.0",
 		"lucide-react": "1.78.0",
 		"openapi-fetch": "0.17.0",
 		"openapi-react-query": "0.5.4",
@@ -39,8 +37,6 @@
 		"@astryxdesign/build": "0.7.17",
 		"@astryxdesign/cli": "0.7.17",
 		"@babel/core": "8.1.4",
-		"@bufbuild/buf": "1.75.0",
-		"@bufbuild/protoc-gen-es": "2.17.0",
 		"@stylexjs/babel-plugin": "0.19.2",
 		"@stylexjs/unplugin": "0.19.2",
 		"@tanstack/router-plugin": "1.169.0",
@@ -59,7 +55,6 @@
 		"ignore": {
 			"files": [
 				"src/routeTree.gen.ts",
-				"src/gen/**",
 				"src/api.gen.ts"
 			]
 		}

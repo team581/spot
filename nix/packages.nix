@@ -146,6 +146,7 @@ let
     ];
     buildInputs = [
       opencv
+      pkgs.x264
     ]
     ++ lib.optionals jetson [
       pkgs.cudaPackages.cuda_cudart

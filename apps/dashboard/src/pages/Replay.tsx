@@ -23,7 +23,7 @@ import { replayPage } from './Replay.stylex';
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2].map((speed) => ({ value: String(speed), label: `${speed}×` }));
 
 function Player({ replay }: { replay: Replay }) {
-	const [time, setTime] = useState(replay.start);
+	const [time, setTime] = useState(replay.initial);
 	const [play, setPlay] = useState(false);
 	const playing = play && time < replay.end;
 	const [speed, setSpeed] = useState(1);
@@ -146,7 +146,7 @@ function Player({ replay }: { replay: Replay }) {
 							</VStack>
 							<CameraImage
 								roll={config?.cameras?.[name]?.mount?.roll}
-								image={frame?.url}
+								image={frame?.bitmap}
 								detections={frame ? detectionsAt(replay, name, frame.time, true) : undefined}
 								rounded={false}
 							/>

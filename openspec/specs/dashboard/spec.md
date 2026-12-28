@@ -141,7 +141,7 @@ Every page SHALL show the release version of stable release builds, or for other
 
 ### Requirement: Recordings page
 
-The dashboard SHALL list recordings for MCAP download and replay them in the browser with the 3D field view and camera images with tag overlays.
+The dashboard SHALL list recordings for WPILOG download and replay them in the browser with the 3D field view and camera images with tag overlays.
 
 #### Scenario: Reviewing a match
 

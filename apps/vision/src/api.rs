@@ -191,7 +191,7 @@ async fn set_settings(
     Ok(Json(app.settings()))
 }
 
-/// Saved MCAP recordings, newest first. Download them from `/recordings/<name>`.
+/// Saved WPILOG recordings, newest first. Download them from `/recordings/<name>`.
 #[utoipa::path(get, path = "/api/recordings", responses((status = 200, body = Vec<Recording>)))]
 async fn recordings(State(app): AppState) -> Json<Vec<Recording>> {
     Json(app.recorder().recordings())

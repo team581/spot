@@ -60,7 +60,7 @@ in
       # The command-line tools, without the Qt GUIs.
       (pkgs.v4l-utils.override { withGUI = false; })
     ];
-    # Dashboard and API, plus the Foxglove WebSocket server.
+    # Dashboard and API, plus the WebSocket server.
     networking.firewall.allowedTCPPorts = cfg.ports ++ [ 5801 ];
     services.avahi = {
       enable = true;

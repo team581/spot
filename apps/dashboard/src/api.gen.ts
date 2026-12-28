@@ -238,7 +238,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Saved MCAP recordings, newest first. Download them from `/recordings/<name>`. */
+		/** Saved WPILOG recordings, newest first. Download them from `/recordings/<name>`. */
 		get: operations['recordings'];
 		put?: never;
 		post?: never;

@@ -28,7 +28,7 @@ export function CameraImage({
 	xstyle,
 }: {
 	roll?: number;
-	image: string | undefined;
+	image: string | ImageBitmap | undefined;
 	detections: Detections | undefined;
 	rounded?: boolean;
 	xstyle?: StyleXStyles;
@@ -50,7 +50,19 @@ export function CameraImage({
 				<g
 					transform={`translate(${viewWidth / 2} ${viewHeight / 2}) rotate(${rotation}) translate(${-width / 2} ${-height / 2})`}
 				>
-					{image ? <image href={image} width={width} height={height} /> : null}
+					{typeof image === 'string' ? (
+						<image href={image} width={width} height={height} />
+					) : image ? (
+						<foreignObject width={width} height={height}>
+							<canvas
+								width={width}
+								height={height}
+								ref={(canvas) => {
+									canvas?.getContext('2d')?.drawImage(image, 0, 0, width, height);
+								}}
+							/>
+						</foreignObject>
+					) : null}
 					{d?.tags.map((tag, index) => {
 						const points = tag.corners.join(' ');
 						const clipId = `${clipPrefix}-${index}`;

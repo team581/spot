@@ -61,7 +61,7 @@ Both Ethernet ports are bridged onto one network.
 | 22   | SSH                                              |
 | 80   | Dashboard, HTTP API at `/api/`, docs at `/docs/` |
 | 5800 | Same as 80                                       |
-| 5801 | Foxglove WebSocket (live dashboard views)        |
+| 5801 | WebSocket (live dashboard views)                 |
 
 ## Access
 
@@ -75,14 +75,14 @@ Both Ethernet ports are bridged onto one network.
 
 ## Recordings
 
-Spot keeps a rolling buffer and saves MCAP files from about 5 s before each enable to 5 s after it disables.
+Spot keeps a rolling buffer and saves WPILOG files from about 5 s before each enable to 5 s after it disables.
 Enables come from `/FMSInfo/FMSControlData`, so a Driver Station alone is enough.
 Files are named by event and match when an FMS is attached, otherwise by time.
 Log times are NT server time.
 
 Each recording holds:
 
-- Camera images, at most 30 per second per camera
+- H.264 video at up to 30 FPS per camera, stored as `video:h264` under `/Cameras/<name>`
 - Tag detections and estimates, at full rate
 - Camera status
 - The effective config and field layout, at start and on each change

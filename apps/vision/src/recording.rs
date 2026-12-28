@@ -1,22 +1,11 @@
-//! Logging for the dashboard: a live WebSocket server and MCAP recordings from a rolling buffer.
-//!
-//! Everything is logged to one Foxglove SDK context, whose WebSocket server feeds the
-//! dashboard's live views. An MCAP writer on that context rotates every few seconds into a
-//! buffer directory. Segments around robot enables are merged into a recording; the rest age
-//! out. The dashboard replays recordings.
+//! Live camera feeds and rolling WPILOG recordings around robot enables.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::fs::File;
-use std::io::BufWriter;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use foxglove::messages::{CompressedImage, Log, Timestamp};
-use foxglove::{
-    Channel, Context, McapWriteOptions, McapWriter, McapWriterHandle, RawChannel, Schema,
-};
 use serde::Serialize;
 use serde_json::json;
 use utoipa::ToSchema;
@@ -27,7 +16,11 @@ use crate::nt::Nt;
 use crate::pipeline::FrameResult;
 use crate::system::SystemStatus;
 
+mod live;
+mod video;
 mod window;
+mod wpilog;
+use wpilog::{Spool, merge};
 
 pub use window::Fms;
 use window::{Finish, Window};
@@ -40,26 +33,22 @@ const MAX_DISK_USAGE_PERCENT: f64 = 80.0;
 /// About half a second at four cameras and 120 FPS, well beyond normal disk stalls.
 const QUEUE_CAPACITY: usize = 256;
 
-pub const WEBSOCKET_PORT: u16 = 5801;
-
-/// Messages queued per WebSocket client before the oldest are dropped.
-const WEBSOCKET_BACKLOG: usize = 16;
-
 struct Segment {
+    index: Arc<wpilog::Index>,
     path: PathBuf,
     start_us: i64,
     end_us: i64,
 }
 
+#[derive(Default)]
 struct CameraChannels {
-    image: Channel<CompressedImage>,
-    detections: Arc<RawChannel>,
-    charuco: Arc<RawChannel>,
+    encoder: Option<video::Encoder>,
+    segment: u64,
     last_image_monotonic_us: Option<i64>,
 }
 
 struct State {
-    writer: Option<(McapWriterHandle<BufWriter<File>>, PathBuf, i64)>,
+    writer: Option<(Spool, PathBuf, i64)>,
     segments: VecDeque<Segment>,
     next_segment: u64,
     next_merge: u64,
@@ -69,7 +58,8 @@ struct State {
 }
 
 enum Work {
-    Frame { result: Box<FrameResult>, time_us: i64 },
+    Frame { result: Box<FrameResult>, time_us: Option<i64> },
+    Log(Vec<u8>, i64),
     Tick,
     Shutdown,
 }
@@ -77,7 +67,7 @@ enum Work {
 pub struct Recorder {
     /// Log times are NT server time once synced, like WPILOG.
     nt: OnceLock<Arc<Nt>>,
-    context: Arc<Context>,
+    live: live::Feed,
     dir: PathBuf,
     buffer: PathBuf,
     state: Mutex<State>,
@@ -88,11 +78,6 @@ pub struct Recorder {
     merges: Mutex<Vec<std::thread::JoinHandle<()>>>,
     in_flight: Arc<Mutex<HashSet<PathBuf>>>,
     dropped: AtomicU64,
-    status: Arc<RawChannel>,
-    system: Arc<RawChannel>,
-    config: Arc<RawChannel>,
-    field: Arc<RawChannel>,
-    log: Channel<Log>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -104,26 +89,16 @@ pub struct Recording {
     pub modified: u64,
 }
 
-fn json_channel(context: &Arc<Context>, topic: &str, name: &str) -> Arc<RawChannel> {
-    context
-        .channel_builder(topic)
-        .message_encoding("json")
-        .schema(Schema::new(name, "jsonschema", br#"{"type":"object"}"#.as_slice()))
-        .build_raw()
-        .expect("unique topic")
-}
-
-fn log_json(channel: &RawChannel, message: &[u8], time: u64) {
-    channel.log_with_meta(message, foxglove::PartialMetadata { log_time: Some(time) });
-}
-
-fn timestamp(us: i64) -> Option<Timestamp> {
-    let us = us.max(0) as u64;
-    Some(Timestamp::new((us / 1_000_000) as u32, (us % 1_000_000 * 1_000) as u32))
-}
-
-fn nanos(us: i64) -> u64 {
-    us.max(0) as u64 * 1_000
+impl State {
+    fn write(&mut self, name: &str, time: i64, data: &[u8], key: Option<bool>) {
+        if let Some((writer, _, _)) = &mut self.writer
+            && let Err(error) = writer.push(name, time, data, key)
+        {
+            let (_, path, _) = self.writer.take().unwrap();
+            let _ = std::fs::remove_file(path);
+            tracing::error!(%error, "could not write recording segment");
+        }
+    }
 }
 
 impl Recorder {
@@ -139,7 +114,7 @@ impl Recorder {
                 if path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.ends_with(".mcap.tmp"))
+                    .is_some_and(|n| n.ends_with(".wpilog.tmp"))
                 {
                     let _ = std::fs::remove_file(path);
                 }
@@ -148,16 +123,10 @@ impl Recorder {
         std::fs::create_dir_all(&dir).expect("recordings directory");
         std::fs::create_dir_all(&buffer).expect("recording buffer directory");
         prune(&dir);
-        let context = Context::new();
         let (work, receiver) = sync_channel(QUEUE_CAPACITY);
         let recorder = Arc::new(Recorder {
             nt: OnceLock::new(),
-            status: json_channel(&context, "/spot/status", "spot.Status"),
-            system: json_channel(&context, "/spot/system", "spot.System"),
-            config: json_channel(&context, "/spot/config", "spot.Config"),
-            field: json_channel(&context, "/spot/field", "spot.Field"),
-            log: context.channel_builder("/log").build(),
-            context,
+            live: tokio::sync::broadcast::channel(64).0,
             dir,
             buffer,
             state: Mutex::new(State {
@@ -187,6 +156,9 @@ impl Recorder {
                     match work {
                         Work::Frame { result, time_us } => {
                             recorder.write_frame(&mut cameras, *result, time_us);
+                        }
+                        Work::Log(data, time) => {
+                            recorder.state.lock().unwrap().write("/log", time, &data, None)
                         }
                         Work::Tick => recorder.run_tick(),
                         Work::Shutdown => {
@@ -235,7 +207,7 @@ impl Recorder {
     }
 
     /// NT server time when synced, otherwise local monotonic time.
-    pub fn log_time(&self, monotonic_us: i64) -> i64 {
+    fn log_time(&self, monotonic_us: i64) -> i64 {
         self.nt.get().and_then(|nt| nt.server_time_us(monotonic_us)).unwrap_or(monotonic_us)
     }
 
@@ -244,14 +216,7 @@ impl Recorder {
     }
 
     pub async fn serve(&self) -> anyhow::Result<()> {
-        foxglove::WebSocketServer::new()
-            .name("Spot")
-            .context(&self.context)
-            .message_backlog_size(WEBSOCKET_BACKLOG)
-            .bind("[::]", WEBSOCKET_PORT)
-            .start()
-            .await?;
-        Ok(())
+        live::serve(&self.live).await
     }
 
     pub fn dir(&self) -> &Path {
@@ -268,28 +233,20 @@ impl Recorder {
     /// Logs messages that every segment must start with.
     fn log_latched(&self, state: &mut State, now_us: i64) {
         let Some((config, layout)) = &state.config else { return };
-        let time = nanos(now_us);
-        log_json(&self.config, &serde_json::to_vec(config).unwrap(), time);
-        if let Some(layout) = layout {
-            log_json(&self.field, &serde_json::to_vec(&layout.view()).unwrap(), time);
+        let config = serde_json::to_vec(config).unwrap();
+        let field = layout.as_ref().map(|layout| serde_json::to_vec(&layout.view()).unwrap());
+        state.write("/spot/config", now_us, &config, None);
+        if let Some(data) = field {
+            state.write("/spot/field", now_us, &data, None);
         }
     }
 
-    fn camera<'a>(
-        &self,
-        cameras: &'a mut HashMap<String, CameraChannels>,
-        name: &str,
-    ) -> &'a mut CameraChannels {
-        cameras.entry(name.to_string()).or_insert_with(|| CameraChannels {
-            image: self.context.channel_builder(format!("/{name}/image")).build(),
-            detections: json_channel(
-                &self.context,
-                &format!("/{name}/detections"),
-                "spot.Detections",
-            ),
-            charuco: json_channel(&self.context, &format!("/{name}/charuco"), "spot.Charuco"),
-            last_image_monotonic_us: None,
-        })
+    fn publish(&self, name: String, message: serde_json::Value, time: Option<i64>) {
+        let data = serde_json::to_vec(&message).unwrap();
+        if let Some(time) = time {
+            self.state.lock().unwrap().write(&format!("/spot/cameras{name}"), time, &data, None);
+        }
+        let _ = self.live.send((name, data.into()));
     }
 
     /// Queues frame data without making the camera wait for recording I/O.
@@ -297,7 +254,7 @@ impl Recorder {
         if self.stopped.load(Ordering::Acquire) {
             return;
         }
-        let time_us = self.log_time(result.monotonic_us);
+        let time_us = self.nt.get().and_then(|nt| nt.server_time_us(result.monotonic_us));
         if self.work.try_send(Work::Frame { result: Box::new(result), time_us }).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -308,10 +265,9 @@ impl Recorder {
         &self,
         cameras: &mut HashMap<String, CameraChannels>,
         result: FrameResult,
-        time_us: i64,
+        time_us: Option<i64>,
     ) {
-        let channels = self.camera(cameras, &result.camera);
-        let time = nanos(time_us);
+        let channels = cameras.entry(result.camera.to_string()).or_default();
         let tags: Vec<_> = result
             .detections
             .iter()
@@ -347,22 +303,44 @@ impl Recorder {
             })
         });
         let message = json!({ "width": result.width, "height": result.height, "tags": tags, "estimate": estimate });
-        log_json(&channels.detections, &serde_json::to_vec(&message).unwrap(), time);
+        self.publish(format!("/{}/detections", result.camera), message, time_us);
 
         let due = channels
             .last_image_monotonic_us
             .is_none_or(|last| (result.monotonic_us - last) as f64 >= 1e6 / IMAGE_FPS * 0.9);
         if due {
             channels.last_image_monotonic_us = Some(result.monotonic_us);
-            channels.image.log_with_time(
-                &CompressedImage {
-                    timestamp: timestamp(time_us),
-                    frame_id: result.camera.to_string(),
-                    data: result.jpeg.into(),
-                    format: "jpeg".into(),
-                },
-                time,
-            );
+            let _ = self.live.send((format!("/{}/image", result.camera), result.jpeg.into()));
+            if let Some(time) = time_us {
+                let segment = self.state.lock().unwrap().next_segment;
+                let size = (result.width, result.height);
+                if channels.encoder.as_ref().is_none_or(|e| e.size != size) {
+                    channels.encoder = match video::Encoder::new(size) {
+                        Ok(encoder) => Some(encoder),
+                        Err(error) => {
+                            tracing::error!(%error, "could not start video encoder");
+                            None
+                        }
+                    };
+                }
+                if let Some(encoder) = &mut channels.encoder {
+                    // Each segment must decode independently after a clock change or trim.
+                    let new_segment = channels.segment != segment;
+                    channels.segment = segment;
+                    match encoder.encode(&result.gray, result.monotonic_us, new_segment) {
+                        Ok((frame, key)) => self.state.lock().unwrap().write(
+                            &format!("/Cameras/{}", result.camera),
+                            time,
+                            frame,
+                            Some(key),
+                        ),
+                        Err(error) => {
+                            channels.encoder = None;
+                            tracing::error!(%error, "could not encode video frame");
+                        }
+                    }
+                }
+            }
         }
 
         if let Some(view) = &result.charuco {
@@ -372,24 +350,26 @@ impl Recorder {
                 "ids": view.ids,
                 "corners": view.corners,
             });
-            log_json(&channels.charuco, &serde_json::to_vec(&message).unwrap(), time);
+            self.publish(format!("/{}/charuco", result.camera), message, time_us);
         }
     }
 
     pub fn status<T: Serialize>(&self, status: &T) {
-        log_json(&self.status, &serde_json::to_vec(status).unwrap(), nanos(self.now()));
+        self.state.lock().unwrap().write(
+            "/spot/status",
+            self.now(),
+            &serde_json::to_vec(status).unwrap(),
+            None,
+        );
     }
 
-    /// Logs temperatures, power rails, fan speed, and load.
     pub fn system(&self, system: &SystemStatus) {
-        let message = serde_json::to_vec(system).expect("system status serializes to JSON");
-        log_json(&self.system, &message, nanos(self.now()));
-    }
-
-    pub fn log(&self, mut log: Log) {
-        let now = self.now();
-        log.timestamp = timestamp(now);
-        self.log.log_with_time(&log, nanos(now));
+        self.state.lock().unwrap().write(
+            "/spot/system",
+            self.now(),
+            &serde_json::to_vec(system).unwrap(),
+            None,
+        );
     }
 
     /// Updates from an `/FMSInfo/<key>` value.
@@ -432,7 +412,7 @@ impl Recorder {
                 let _ = std::fs::remove_file(segment.path);
             }
         }
-        if !recording {
+        if !recording || !synced {
             self.close_segment(state, now_us);
         } else if state.writer.as_ref().is_none_or(|(_, _, start)| now_us - start >= SEGMENT_US) {
             self.rotate(state, now_us);
@@ -449,7 +429,9 @@ impl Recorder {
     fn close_segment(&self, state: &mut State, now_us: i64) {
         if let Some((writer, path, start_us)) = state.writer.take() {
             match writer.close() {
-                Ok(_) => state.segments.push_back(Segment { path, start_us, end_us: now_us }),
+                Ok(index) => {
+                    state.segments.push_back(Segment { index, path, start_us, end_us: now_us })
+                }
                 Err(error) => tracing::error!(%error, "could not finish recording segment"),
             }
         }
@@ -458,11 +440,9 @@ impl Recorder {
     fn rotate(&self, state: &mut State, now_us: i64) {
         self.close_segment(state, now_us);
         prune(&self.dir);
-        let path = self.buffer.join(format!("{:08}.mcap", state.next_segment));
+        let path = self.buffer.join(format!("{:08}.spool", state.next_segment));
         state.next_segment += 1;
-        // JPEGs dominate and do not compress.
-        let writer = McapWriter::with_options(McapWriteOptions::new().compression(None));
-        match writer.context(&self.context).create_new_buffered_file(&path) {
+        match Spool::new(&path) {
             Ok(writer) => {
                 state.writer = Some((writer, path, now_us));
                 self.log_latched(state, now_us);
@@ -473,12 +453,12 @@ impl Recorder {
 
     fn reserve_output(&self, name: &str) -> PathBuf {
         let mut in_flight = self.in_flight.lock().unwrap();
-        let mut output = self.dir.join(format!("{name}.mcap"));
+        let mut output = self.dir.join(format!("{name}.wpilog"));
         for n in 2.. {
             if !output.exists() && !in_flight.contains(&output) {
                 break;
             }
-            output = self.dir.join(format!("{name}_{n}.mcap"));
+            output = self.dir.join(format!("{name}_{n}.wpilog"));
         }
         in_flight.insert(output.clone());
         output
@@ -492,13 +472,13 @@ impl Recorder {
         let staging = self.buffer.join(format!("merge-{seq}-{name}"));
         let _ = std::fs::create_dir_all(&staging);
         // Hard links keep segments alive while the buffer moves on.
-        let inputs: Vec<PathBuf> = state
+        let inputs: Vec<_> = state
             .segments
             .iter()
             .filter(|s| s.end_us >= start_us && s.start_us <= end_us)
             .filter_map(|s| {
                 let link = staging.join(s.path.file_name()?);
-                std::fs::hard_link(&s.path, &link).ok().map(|()| link)
+                std::fs::hard_link(&s.path, &link).ok().map(|()| (link, s.index.clone()))
             })
             .collect();
         if inputs.is_empty() {
@@ -509,8 +489,8 @@ impl Recorder {
         let dir = self.dir.clone();
         let in_flight = self.in_flight.clone();
         let handle = std::thread::spawn(move || {
-            let temporary = staging.join("recording.mcap.tmp");
-            match merge(&inputs, &temporary, &output, nanos(start_us), nanos(end_us)) {
+            let temporary = staging.join("recording.wpilog.tmp");
+            match merge(&inputs, &temporary, &output, start_us, end_us) {
                 Ok(()) => tracing::info!(recording = %output.display(), "saved recording"),
                 Err(error) => tracing::error!(%error, "could not save recording"),
             }
@@ -532,7 +512,7 @@ impl Recorder {
                 let entry = entry.ok()?;
                 let name = entry.file_name().into_string().ok()?;
                 let metadata = entry.metadata().ok()?;
-                (name.ends_with(".mcap") && metadata.is_file()).then(|| Recording {
+                (name.ends_with(".wpilog") && metadata.is_file()).then(|| Recording {
                     name,
                     bytes: metadata.len(),
                     modified: metadata
@@ -548,88 +528,6 @@ impl Recorder {
     }
 }
 
-/// Topics that are logged at the start of each segment and needed from the start of a recording.
-const LATCHED: &[&str] = &["/spot/config", "/spot/field"];
-
-/// Writes everything but images first, so a replay can load those small chunks without reading
-/// the images. Latched messages from before `start` are kept.
-fn merge(
-    inputs: &[PathBuf],
-    temporary: &Path,
-    output: &Path,
-    start: u64,
-    end: u64,
-) -> anyhow::Result<()> {
-    let mut writer = mcap::WriteOptions::new()
-        .compression(None)
-        .create(BufWriter::new(File::create(temporary)?))?;
-    let mut schemas: HashMap<(String, Vec<u8>), u16> = HashMap::new();
-    let mut channels: HashMap<(String, u16), u16> = HashMap::new();
-    let mut sequence = 0;
-    for images in [false, true] {
-        for path in inputs {
-            let bytes = std::fs::read(path)?;
-            for message in mcap::MessageStream::new(&bytes)? {
-                let Ok(message) = message else { break };
-                let image = message.channel.topic.ends_with("/image");
-                let wanted = (start..=end).contains(&message.log_time)
-                    || (message.log_time < start && LATCHED.contains(&&*message.channel.topic));
-                if image != images || !wanted {
-                    continue;
-                }
-                let schema_id = match &message.channel.schema {
-                    Some(schema) => {
-                        let key = (schema.name.clone(), schema.data.to_vec());
-                        match schemas.get(&key) {
-                            Some(id) => *id,
-                            None => {
-                                let id = writer.add_schema(
-                                    &schema.name,
-                                    &schema.encoding,
-                                    &schema.data,
-                                )?;
-                                schemas.insert(key, id);
-                                id
-                            }
-                        }
-                    }
-                    None => 0,
-                };
-                let key = (message.channel.topic.clone(), schema_id);
-                let channel_id = match channels.get(&key) {
-                    Some(id) => *id,
-                    None => {
-                        let id = writer.add_channel(
-                            schema_id,
-                            &message.channel.topic,
-                            &message.channel.message_encoding,
-                            &BTreeMap::new(),
-                        )?;
-                        channels.insert(key, id);
-                        id
-                    }
-                };
-                sequence += 1;
-                writer.write_to_known_channel(
-                    &mcap::records::MessageHeader {
-                        channel_id,
-                        sequence,
-                        log_time: message.log_time,
-                        publish_time: message.publish_time,
-                    },
-                    &message.data,
-                )?;
-            }
-        }
-        // Ends the chunk so images start in their own.
-        writer.flush()?;
-    }
-    writer.finish()?;
-    drop(writer);
-    std::fs::rename(temporary, output)?;
-    Ok(())
-}
-
 /// Deletes the oldest recordings while the disk is fuller than `MAX_DISK_USAGE_PERCENT`.
 fn prune(dir: &Path) {
     let usage = || crate::system::disk_percent(dir);
@@ -642,7 +540,7 @@ fn prune(dir: &Path) {
         .filter_map(|e| {
             let e = e.ok()?;
             let path = e.path();
-            (path.extension()? == "mcap").then_some(())?;
+            (path.extension()? == "wpilog").then_some(())?;
             Some((e.metadata().ok()?.modified().ok()?, path))
         })
         .collect();
@@ -686,14 +584,16 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogLayer {
             tracing::Level::INFO => 2,
             _ => 1,
         };
-        self.0.log(Log {
-            timestamp: None,
-            level,
-            message: fields.0,
-            name: metadata.target().to_string(),
-            file: metadata.file().unwrap_or_default().to_string(),
-            line: metadata.line().unwrap_or_default(),
-        });
+        // Events can originate while the recorder holds its state lock.
+        let data = serde_json::to_vec(&json!({
+            "level": level,
+            "message": fields.0,
+            "name": metadata.target(),
+            "file": metadata.file(),
+            "line": metadata.line(),
+        }))
+        .unwrap();
+        let _ = self.0.work.try_send(Work::Log(data, self.0.now()));
         LOGGING.set(false);
     }
 }
@@ -702,71 +602,18 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogLayer {
 mod tests {
     use super::*;
 
-    fn segment(path: &Path, messages: &[(&str, u64)]) {
-        let mut writer = mcap::Writer::new(BufWriter::new(File::create(path).unwrap())).unwrap();
-        let mut channels = HashMap::new();
-        for (topic, time) in messages {
-            let channel = *channels
-                .entry(*topic)
-                .or_insert_with(|| writer.add_channel(0, topic, "json", &BTreeMap::new()).unwrap());
-            let header = mcap::records::MessageHeader {
-                channel_id: channel,
-                sequence: 0,
-                log_time: *time,
-                publish_time: *time,
-            };
-            writer.write_to_known_channel(&header, b"{}").unwrap();
-        }
-        writer.finish().unwrap();
-    }
-
     #[test]
-    fn merge_keeps_latched_messages_and_writes_images_last() {
-        let dir = std::env::temp_dir().join(format!("spot-merge-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (a, b, temporary, output) = (
-            dir.join("a.mcap"),
-            dir.join("b.mcap"),
-            dir.join("out.mcap.tmp"),
-            dir.join("out.mcap"),
-        );
-        segment(
-            &a,
-            &[("/spot/config", 0), ("/c/image", 5), ("/c/detections", 5), ("/c/detections", 15)],
-        );
-        segment(
-            &b,
-            &[("/spot/config", 20), ("/c/image", 25), ("/c/detections", 25), ("/c/detections", 40)],
-        );
-
-        merge(&[a, b], &temporary, &output, 10, 30).unwrap();
-
-        let bytes = std::fs::read(&output).unwrap();
-        let messages: Vec<_> = mcap::MessageStream::new(&bytes)
-            .unwrap()
-            .map(|m| m.map(|m| (m.channel.topic.clone(), m.log_time)).unwrap())
-            .collect();
-        let expected = [
-            ("/spot/config", 0),
-            ("/c/detections", 15),
-            ("/spot/config", 20),
-            ("/c/detections", 25),
-            ("/c/image", 25),
-        ];
-        assert_eq!(messages, expected.map(|(topic, time)| (topic.to_string(), time)));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn images_keep_logging_after_backward_nt_time_jump() {
+    fn live_images_are_throttled_while_unsynced() {
         let dir = std::env::temp_dir().join(format!("spot-img-throttle-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let recorder = Recorder::new(&dir);
         let mut cameras = HashMap::new();
+        let mut live = recorder.live.subscribe();
         let frame = |monotonic_us| FrameResult {
             camera: "front".into(),
             monotonic_us,
+            gray: vec![],
             jpeg: vec![0xff, 0xd8, 0xff, 0xd9],
             width: 1280,
             height: 800,
@@ -776,19 +623,22 @@ mod tests {
             charuco: None,
         };
 
-        // Pre-sync frame at 1 hour Jetson monotonic uptime.
-        recorder.write_frame(&mut cameras, frame(3_600_000_000), 3_600_000_000);
-        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_000_000));
+        for time in [0, 10_000, 40_000] {
+            recorder.write_frame(&mut cameras, frame(time), None);
+        }
 
-        // 10 ms later, NT sync shifts log time backwards to roboRIO uptime (10 s).
-        // Too soon for next 30 FPS image, so monotonic timestamp stays unchanged.
-        recorder.write_frame(&mut cameras, frame(3_600_010_000), 10_010_000);
-        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_000_000));
-
-        // 40 ms after first frame, image logs despite negative NT time delta vs pre-sync.
-        recorder.write_frame(&mut cameras, frame(3_600_040_000), 10_040_000);
-        assert_eq!(cameras["front"].last_image_monotonic_us, Some(3_600_040_000));
-
+        let topics: Vec<_> =
+            std::iter::from_fn(|| live.try_recv().ok()).map(|(name, _)| name).collect();
+        assert_eq!(
+            topics,
+            [
+                "/front/detections",
+                "/front/image",
+                "/front/detections",
+                "/front/detections",
+                "/front/image"
+            ]
+        );
         recorder.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -803,8 +653,8 @@ mod tests {
         let first = recorder.reserve_output("CAVAL_Q12");
         let second = recorder.reserve_output("CAVAL_Q12");
         assert_ne!(first, second);
-        assert!(first.ends_with("CAVAL_Q12.mcap"));
-        assert!(second.ends_with("CAVAL_Q12_2.mcap"));
+        assert!(first.ends_with("CAVAL_Q12.wpilog"));
+        assert!(second.ends_with("CAVAL_Q12_2.wpilog"));
 
         recorder.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
@@ -816,13 +666,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&state);
         let legacy = state.join("recordings/.buffer");
         std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("00000000.mcap"), b"old").unwrap();
-        let stale_buffer = state.join("recording-buffer/00000000.mcap");
+        std::fs::write(legacy.join("00000000.wpilog"), b"old").unwrap();
+        let stale_buffer = state.join("recording-buffer/00000000.spool");
         std::fs::create_dir_all(stale_buffer.parent().unwrap()).unwrap();
         std::fs::write(&stale_buffer, b"old").unwrap();
-        let stale_tmp = state.join("recordings/match.mcap.tmp");
+        let stale_tmp = state.join("recordings/match.wpilog.tmp");
         std::fs::write(&stale_tmp, b"partial").unwrap();
-        let keep = state.join("recordings/keep.mcap");
+        let keep = state.join("recordings/keep.wpilog");
         std::fs::write(&keep, b"good").unwrap();
 
         let recorder = Recorder::new(&state);

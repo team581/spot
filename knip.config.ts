@@ -6,7 +6,7 @@ const config: KnipConfig = {
 		'apps/dashboard': {
 			project: ['src/**/*.{ts,tsx}', '*.ts'],
 			// Generated schemas export their complete types and descriptors.
-			ignore: ['src/api.gen.ts', 'src/gen/**'],
+			ignore: ['src/api.gen.ts'],
 		},
 		'apps/docs': {},
 		'apps/vscode-camera-preview': {

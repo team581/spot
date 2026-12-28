@@ -12,7 +12,7 @@ context: |
   - Authentication or access control
   - Support bundles or diagnostics recording
   - Calibration history, holdout validation, or the rational distortion model
-  - Re-running the pipeline on recorded MCAP
+  - Re-running the pipeline on recorded WPILOG
   Behavior changes must update the user docs in apps/docs/src/content/docs.
 
 # Project context (optional)

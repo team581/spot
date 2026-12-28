@@ -1,8 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { fromBinary } from '@bufbuild/protobuf';
-import { CompressedImageSchema } from './gen/foxglove/CompressedImage_pb';
-
-export const decodeImage = (payload: Uint8Array) => fromBinary(CompressedImageSchema, payload).data;
 
 /**
  * Closes bitmaps once a committed render stops using them, and all of them on unmount. Child effects

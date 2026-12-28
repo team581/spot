@@ -5,9 +5,9 @@ description: Run Spot locally, check changes, and test builds on hardware.
 
 ## Set up
 
-The vision service requires OpenCV 5.1 or newer, found with pkg-config as `opencv5`.
+The vision service requires OpenCV 5.1 or newer and x264. Check that pkg-config can find both with `pkg-config --modversion opencv5 x264`.
 
-On macOS, install it with [Homebrew](https://brew.sh/) from the repository root:
+On macOS, install them with [Homebrew](https://brew.sh/) from the repository root:
 
 ```sh
 brew bundle

@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { McapIndexedReader } from '@mcap/core';
-import type { IReadable } from '@mcap/core';
+import { H264Decoder } from 'h264decoder';
 import type { FieldView, RobotConfig } from './api';
 import { decodeDetections } from './detections';
-import { decodeImage, useCloseReplaced } from './image';
+import { useCloseReplaced } from './image';
 import type { Detections } from './detections';
 
-/** Values in log time order. Times are nanoseconds, as recorded. */
+/** Values in log time order. Times are nanoseconds for the playback controls. */
 interface Series<T> {
 	times: number[];
 	values: T[];
@@ -32,123 +31,162 @@ export function valueAt<T>(series: Series<T>, time: number) {
 	return series.values[Math.max(0, latestAt(series.times, time))];
 }
 
-/** Reads byte ranges over HTTP, keeping recent ones since playback rereads the same chunks. */
-function httpReadable(url: string, size: bigint): IReadable<AbortSignal> {
-	const cache = new Map<string, Promise<Uint8Array>>();
-	return {
-		read(offset, length, signal) {
-			signal?.throwIfAborted();
-			if (length === 0n) {
-				return Promise.resolve(new Uint8Array());
+type Read = (offset: number, length: number) => Promise<Uint8Array>;
+type Sample = [timeUs: number, offset: number, length: number, key: boolean];
+
+function videoReader(samples: Sample[], base: number, read: Read) {
+	const times = samples.map(([us]) => us * 1000);
+	// The dashboard runs over plain HTTP on the robot, where WebCodecs is unavailable.
+	let decoder: H264Decoder | undefined;
+	let current = -1;
+	return async (time: number) => {
+		const target = latestAt(times, time);
+		if (target < 0 || time - times[target] > 1e9) {
+			return undefined;
+		}
+		let key = target;
+		while (key > 0 && !samples[key][3]) {
+			key--;
+		}
+		decoder ??= new H264Decoder();
+		if (current !== target) {
+			const next = current < key || current > target ? key : current + 1;
+			const [, offset] = samples[next];
+			const [, last, length] = samples[target];
+			const data = await read(base + offset, last + length - offset);
+			for (let i = next; i <= target; i++) {
+				const [, at, size] = samples[i];
+				const record = data.subarray(at - offset, at - offset + size);
+				// The WASM decoder reserves a 1 MiB input buffer.
+				if (record.length !== size || size > 1024 * 1024 || decoder.decode(record) !== H264Decoder.PIC_RDY) {
+					decoder = undefined;
+					current = -1;
+					throw new Error('Could not decode the video frame.');
+				}
+				current = i;
 			}
-			const key = `${offset}:${length}`;
-			const data =
-				cache.get(key) ??
-				(async () => {
-					try {
-						const response = await fetch(url, {
-							headers: { Range: `bytes=${offset}-${offset + length - 1n}` },
-							signal,
-						});
-						if (response.status !== 206) {
-							throw new Error(`Could not read the recording: HTTP ${response.status}`);
-						}
-						return new Uint8Array(await response.arrayBuffer());
-					} catch (error) {
-						cache.delete(key);
-						throw error;
-					}
-				})();
-			cache.delete(key);
-			cache.set(key, data);
-			if (cache.size > 48) {
-				cache.delete(cache.keys().next().value!);
-			}
-			return data;
-		},
-		size: async () => size,
+		}
+		return { time: times[target], pixels: decoder.pic, width: decoder.width, height: decoder.height };
 	};
 }
 
 export interface Replay {
-	/** Nanoseconds, from when the cameras start to the last message. */
 	start: number;
+	initial: number;
 	end: number;
 	cameras: string[];
 	detections: Map<string, Series<Uint8Array>>;
 	configs: Series<RobotConfig>;
 	fields: Series<FieldView>;
-	/** The camera's latest image at or before `time`, within a second. */
-	image: (camera: string, time: number) => Promise<{ time: number; jpeg: Uint8Array } | undefined>;
+	image: (camera: string, time: number) => ReturnType<ReturnType<typeof videoReader>>;
 }
 
-/** Opens a recording over HTTP without downloading it. */
-async function openReplay(url: string, signal: AbortSignal): Promise<Replay> {
-	const head = await fetch(url, { method: 'HEAD', signal });
-	if (!head.ok) {
-		throw new Error(`Could not open the recording: HTTP ${head.status}`);
+async function openReplay(url: string, signal: AbortSignal) {
+	const range = async (offset: number, length: number) => {
+		const response = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` }, signal });
+		if (response.status !== 206) {
+			throw new Error(`Could not read the recording: HTTP ${response.status}`);
+		}
+		return new Uint8Array(await response.arrayBuffer());
+	};
+	// Coalesce concurrent camera reads into shared blocks during playback.
+	const blocks = new Map<number, Promise<Uint8Array>>();
+	const blockSize = 512 * 1024;
+	async function loadBlock(pos: number) {
+		try {
+			return await range(pos, blockSize);
+		} catch (error) {
+			blocks.delete(pos);
+			throw error;
+		}
 	}
-	const length = head.headers.get('content-length');
-	if (!length || !/^\d+$/.test(length) || BigInt(length) === 0n) {
-		throw new Error('Could not open the recording: missing size');
-	}
-	return openRecording(httpReadable(url, BigInt(length)), signal);
-}
-
-/**
- * Opens a recording. Everything but images loads up front; Spot writes those messages before the
- * images, so this reads only the start of the file and its index.
- */
-export async function openRecording(readable: IReadable<AbortSignal>, signal?: AbortSignal): Promise<Replay> {
-	const reader = await McapIndexedReader.Initialize({
-		messageIndexCacheSizeBytes: 8_000_000,
-		readable,
-		readOptions: signal,
+	return openRecording(range, async (offset, length) => {
+		const first = Math.floor(offset / blockSize) * blockSize;
+		const requests = [];
+		for (let pos = first; pos < offset + length; pos += blockSize) {
+			const block = blocks.get(pos) ?? loadBlock(pos);
+			blocks.set(pos, block);
+			if (blocks.size > 16) {
+				blocks.delete(blocks.keys().next().value!);
+			}
+			requests.push(block);
+		}
+		const parts = await Promise.all(requests);
+		const start = offset - first;
+		if (parts.length === 1) {
+			return parts[0].subarray(start, start + length);
+		}
+		const data = new Uint8Array(parts.length * blockSize);
+		parts.forEach((part, i) => {
+			data.set(part, i * blockSize);
+		});
+		return data.subarray(start, start + length);
 	});
-	const topics = [...new Set([...reader.channelsById.values()].map((c) => c.topic))];
-	const cameras = topics
-		.filter((t) => t.endsWith('/detections'))
-		.map((t) => t.slice(1, -'/detections'.length))
-		.toSorted();
-	const detections = new Map(cameras.map((c): [string, Series<Uint8Array>] => [c, { times: [], values: [] }]));
+}
+
+/** Spot writes fixed-width WPILOG headers and puts the video index before the video data. */
+export async function openRecording(read: Read, readVideo: Read = read): Promise<Replay> {
+	const text = new TextDecoder();
+	const header = await read(0, 28);
+	const base = Number(text.decode(header.subarray(12)));
+	if (text.decode(header.subarray(0, 6)) !== 'WPILOG' || !Number.isSafeInteger(base) || base <= 28) {
+		throw new Error('Could not read the Spot recording header.');
+	}
+	const data = await read(28, base - 28);
+	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+	const topics = new Map<number, string>();
+	const detections = new Map<string, Series<Uint8Array>>();
 	const configs: Series<RobotConfig> = { times: [], values: [] };
 	const fields: Series<FieldView> = { times: [], values: [] };
-	const text = new TextDecoder();
-	const wanted = topics.filter((t) => t.endsWith('/detections') || t === '/spot/config' || t === '/spot/field');
-	for await (const message of reader.readMessages({ topics: wanted, readOptions: signal })) {
-		const { topic } = reader.channelsById.get(message.channelId)!;
-		const time = Number(message.logTime);
-		const series =
-			topic === '/spot/config'
-				? configs
-				: topic === '/spot/field'
-					? fields
-					: detections.get(topic.slice(1, -'/detections'.length));
-		series?.times.push(time);
-		series?.values.push(series === configs || series === fields ? JSON.parse(text.decode(message.data)) : message.data);
+	const firstVideos: number[] = [];
+	const videos = new Map<string, ReturnType<typeof videoReader>>();
+	let end = 0;
+	for (let pos = 0; pos < data.length;) {
+		const id = view.getUint32(pos + 1, true);
+		const size = view.getUint32(pos + 5, true);
+		const time = Number(view.getBigInt64(pos + 9, true)) * 1000;
+		pos += 17;
+		const payload = data.subarray(pos, pos + size);
+		pos += size;
+		if (id === 0) {
+			const start = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+			topics.set(start.getUint32(1, true), text.decode(payload.subarray(9, 9 + start.getUint32(5, true))));
+			continue;
+		}
+		end = Math.max(end, time);
+		const topic = topics.get(id)!;
+		if (topic === '/spot/replay') {
+			const streams: Record<string, Sample[]> = JSON.parse(text.decode(payload));
+			for (const [name, samples] of Object.entries(streams)) {
+				if (samples.length > 0) {
+					firstVideos.push(samples[0][0] * 1000);
+				}
+				videos.set(name.slice('/Cameras/'.length), videoReader(samples, base, readVideo));
+			}
+		} else if (topic === '/spot/config' || topic === '/spot/field') {
+			const series = topic === '/spot/config' ? configs : fields;
+			series.times.push(time);
+			series.values.push(JSON.parse(text.decode(payload)));
+		} else if (topic.startsWith('/spot/cameras/') && topic.endsWith('/detections')) {
+			const camera = topic.slice('/spot/cameras/'.length, -'/detections'.length);
+			const series: Series<Uint8Array> = detections.get(camera) ?? { times: [], values: [] };
+			series.times.push(time);
+			series.values.push(payload);
+			detections.set(camera, series);
+		}
 	}
-	const firsts = [...detections.values()].flatMap((s) => s.times.slice(0, 1));
+	const firsts = [...detections.values()].map((s) => s.times[0]);
+	const start = firsts.length > 0 ? Math.min(...firsts) : 0;
 	return {
-		// Cameras start within moments of each other; open once they all have, unless one is late.
-		start:
-			firsts.length > 0
-				? Math.min(Math.max(...firsts), Math.min(...firsts) + 1e9)
-				: Number(reader.statistics?.messageStartTime ?? 0n),
-		end: Number(reader.statistics?.messageEndTime ?? 0n),
-		cameras,
+		start,
+		initial: Math.min(Math.max(start, ...firsts, ...firstVideos), start + 1e9),
+		end,
+		cameras: [...detections.keys()].toSorted(),
 		detections,
 		configs,
 		fields,
 		async image(camera, time) {
-			for await (const message of reader.readMessages({
-				endingAt: BigInt(Math.round(time)),
-				reverse: true,
-				startingAt: BigInt(Math.max(0, Math.round(time - 1e9))),
-				topics: [`/${camera}/image`],
-			})) {
-				return { time: Number(message.logTime), jpeg: decodeImage(message.data) };
-			}
-			return undefined;
+			return videos.get(camera)?.(time);
 		},
 	};
 }
@@ -180,15 +218,25 @@ export function useReplay(url: string) {
 
 interface Frame {
 	time: number;
-	url: string;
-	/** Undefined when the JPEG can't be decoded. */
-	bitmap: ImageBitmap | undefined;
+	bitmap: ImageBitmap;
 }
 
-function revoke(frames: Frame[]) {
-	for (const frame of frames) {
-		URL.revokeObjectURL(frame.url);
+/** Spot cameras are monochrome. The decoder exposes the full-range luma plane first. */
+function bitmapOf(frame: { width: number; height: number; pixels: Uint8Array }, d: Detections | undefined) {
+	const width = d?.width ?? frame.width;
+	const height = d?.height ?? frame.height;
+	const image = new ImageData(width, height);
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			const i = (y * width + x) * 4;
+			const luma = frame.pixels[y * frame.width + x];
+			image.data[i] = luma;
+			image.data[i + 1] = luma;
+			image.data[i + 2] = luma;
+			image.data[i + 3] = 255;
+		}
 	}
+	return createImageBitmap(image);
 }
 
 /** Each camera's image at `time`. Requests run one batch at a time, skipping to the latest time. */
@@ -197,15 +245,12 @@ export function useReplayImages(replay: Replay | undefined, time: number) {
 	const wanted = useRef(time);
 	const busy = useRef(false);
 	const epoch = useRef(0);
-	const held = useRef<Frame[]>([]);
 	useEffect(
 		() => () => {
 			epoch.current += 1;
 			busy.current = false;
-			revoke(held.current);
-			held.current = [];
 		},
-		// oxlint-disable-next-line react/exhaustive-effect-dependencies -- Changing recordings must revoke the previous recording's blob URLs.
+		// oxlint-disable-next-line react/exhaustive-effect-dependencies -- Changing recordings invalidates pending frames.
 		[replay],
 	);
 	// react-doctor-disable-next-line react-doctor/no-set-state-after-await-in-effect -- Async state updates are gated on `epoch.current === myEpoch`, which increments on unmount or replay change.
@@ -229,33 +274,26 @@ export function useReplayImages(replay: Replay | undefined, time: number) {
 							if (!result) {
 								return undefined;
 							}
-							// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCAP reads use ArrayBuffers created by the HTTP reader, never SharedArrayBuffers.
-							const blob = new Blob([result.jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
-							const bitmap = await createImageBitmap(blob).catch(() => undefined);
-							// react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke -- `held` tracks these URLs so `revoke` can release them.
-							return { bitmap, time: result.time, url: URL.createObjectURL(blob) };
+							const bitmap = await bitmapOf(result, detectionsAt(replay, camera, result.time, true));
+							return { bitmap, time: result.time };
 						}),
 					);
 					if (epoch.current !== myEpoch) {
 						for (const frame of results) {
 							if (frame) {
-								URL.revokeObjectURL(frame.url);
-								frame.bitmap?.close();
+								frame.bitmap.close();
 							}
 						}
 						return;
 					}
 					const images = new Map<string, Frame>();
-					const previous = held.current;
-					held.current = [];
+
 					results.forEach((frame, i) => {
 						if (frame) {
-							held.current.push(frame);
 							images.set(replay.cameras[i], frame);
 						}
 					});
 					setFrames({ images });
-					revoke(previous);
 				}
 			} catch (error) {
 				if (epoch.current === myEpoch) {
@@ -268,6 +306,6 @@ export function useReplayImages(replay: Replay | undefined, time: number) {
 			}
 		})();
 	}, [replay, time]);
-	useCloseReplaced([...frames.images.values()].flatMap((frame) => (frame.bitmap ? [frame.bitmap] : [])));
+	useCloseReplaced([...frames.images.values()].map((frame) => frame.bitmap));
 	return frames;
 }

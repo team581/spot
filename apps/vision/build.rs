@@ -1,6 +1,8 @@
 fn main() {
     println!("cargo:rerun-if-changed=cpp");
     charuco();
+    let x264 = pkg_config::probe_library("x264").expect("x264 not found");
+    cc::Build::new().includes(x264.include_paths).file("cpp/shim/video.c").compile("spot_video");
     if std::env::var_os("CARGO_FEATURE_JETSON").is_some() {
         dense();
     }

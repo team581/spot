@@ -2,18 +2,18 @@
 
 ## Purpose
 
-Automatic MCAP recording of what Spot saw around each robot enable, for review on the dashboard or in Foxglove.
+Spot automatically records what each camera saw around robot enables for review on the dashboard or in DogLog Studio.
 
 ## Requirements
 
-### Requirement: MCAP recordings matching live views
+### Requirement: WPILOG video
 
-Recordings SHALL be MCAP files that open in Foxglove, and the dashboard's live views SHALL show the same data that recordings store.
+Spot SHALL write a WPILOG with one `video:h264` entry per camera at `/Cameras/<name>`. Each record SHALL contain one complete H.264 Annex B access unit with the capture timestamp in microseconds on the robot clock. The encoder SHALL disable B-frames, repeat SPS and PPS before every IDR, and target a one-second keyframe interval and 1.5 Mbps.
 
-#### Scenario: Opening in Foxglove
+#### Scenario: Opening a recording in DogLog Studio
 
-- **WHEN** a user downloads a recording and opens it in Foxglove
-- **THEN** it shows the same images, detections, and estimates the dashboard showed live
+- **WHEN** a user opens a downloaded recording
+- **THEN** each camera starts with an independently decodable IDR and its frames line up with the corresponding detections
 
 ### Requirement: Recording contents
 
