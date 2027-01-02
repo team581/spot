@@ -7,7 +7,7 @@
 //! 2. Join runs of dark samples into blobs and keep those with a tag's size, shape, and fill.
 //! 3. Check that each candidate's outline is dark inside and light outside, fit its sides to
 //!    the image edges, decode with a cheap border check first, then refine the edges and
-//!    decode again.
+//!    decode again. Fit the decoded grid to separate lighting bias from corner motion.
 
 mod blobs;
 #[cfg(feature = "jetson")]
@@ -16,6 +16,7 @@ mod decode;
 mod dense;
 mod edges;
 mod geometry;
+mod grid;
 mod image;
 mod tag36h11;
 
@@ -246,10 +247,11 @@ fn examine(
     let decoded =
         decode::decode(image, &h, codebook, &params(config, config.max_hamming, true)).ok()?;
     let h = h.rotated(decoded.rotation);
-    let corners = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| {
-        let p = h.project(Vec2::new(x, y));
-        [p.x as f64, p.y as f64]
-    });
+    let quad = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .map(|(x, y)| h.project(Vec2::new(x, y)));
+    let mut quad = grid::refine(image, quad, decoded.id, config.lens.as_ref()).unwrap_or(quad);
+    quad.reverse();
+    let corners = quad.map(|p| [p.x as f64, p.y as f64]);
     Some(Found {
         tag: Tag {
             id: decoded.id.into(),
@@ -292,6 +294,38 @@ fn contains(quad: &[Vec2; 4], p: Vec2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovers_corners_when_bright_cells_bleed_into_black_cells() {
+        // Upright ID 0, with 12 px cells and a 12 px white margin.
+        let rows = [0x00u8, 0x6a, 0x3a, 0x30, 0x50, 0x2c, 0x08, 0x00];
+        let white = |x: u32, y: u32| {
+            let (x, y) = (x / 12, y / 12);
+            !(1..=8).contains(&x)
+                || !(1..=8).contains(&y)
+                || rows[y as usize - 1] & (1 << (8 - x)) != 0
+        };
+        let mut detector = Detector::new(120, 120, Config::default()).unwrap();
+        for bleed in [0, 1] {
+            let mut pixels = ::image::GrayImage::from_fn(120, 120, |x, y| {
+                let bright = (x.saturating_sub(bleed)..=x + bleed)
+                    .any(|u| (y.saturating_sub(bleed)..=y + bleed).any(|v| white(u, v)));
+                ::image::Luma([if bright { 255 } else { 0 }])
+            });
+            let mut expected = [[11.5, 107.5], [107.5, 107.5], [107.5, 11.5], [11.5, 11.5]];
+            for _ in 0..4 {
+                let image = ImageView::new(&pixels, 120, 120, 120).unwrap();
+                let tags = detector.detect(&image).unwrap();
+                assert_eq!(tags.len(), 1);
+                assert_eq!(tags[0].id, 0);
+                for ([x, y], [u, v]) in tags[0].corners.into_iter().zip(expected) {
+                    assert!((x - u).hypot(y - v) < 0.15, "{x}, {y} vs {u}, {v}");
+                }
+                pixels = ::image::imageops::rotate90(&pixels);
+                expected = expected.map(|[x, y]| [119.0 - y, x]);
+            }
+        }
+    }
 
     fn found_tag(id: u32, hamming: u32, margin: f32, x0: f32, x1: f32) -> Found {
         Found {
