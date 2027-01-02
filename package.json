@@ -14,10 +14,10 @@
 		"test": "pnpm -r test"
 	},
 	"devDependencies": {
-		"knip": "6.49.0",
-		"oxfmt": "0.79.0",
-		"oxlint": "1.94.0",
-		"oxlint-tsgolint": "7.0.2009",
+		"knip": "6.59.0",
+		"oxfmt": "0.85.0",
+		"oxlint": "1.100.0",
+		"oxlint-tsgolint": "7.1.2000",
 		"vite-plus": "1.8.0"
 	},
 	"devEngines": {
@@ -27,5 +27,5 @@
 			"onFail": "warn"
 		}
 	},
-	"packageManager": "pnpm@12.25.1"
+	"packageManager": "pnpm@12.31.0"
 }
