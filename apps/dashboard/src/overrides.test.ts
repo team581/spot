@@ -15,6 +15,7 @@ test('parseOverrides accepts nested config values and rejects TOML-only values',
 test('setOverride sets nested values without touching siblings or the input', () => {
 	const overrides = { ignored_tags: [3], cameras: { front: { serial: 'A', mount: { x: 1 } } } };
 	const next = setOverride(overrides, ['cameras', 'front', 'mount', 'y'], 2);
+
 	expect(next).toStrictEqual({ ignored_tags: [3], cameras: { front: { serial: 'A', mount: { x: 1, y: 2 } } } });
 	expect(overrides.cameras.front.mount).toStrictEqual({ x: 1 });
 });
@@ -30,6 +31,7 @@ test('diffOverrides pairs leaf overrides with robot values', () => {
 	const overrides = {
 		cameras: { front: { serial: null, port: 'usb1', controls: { gain: 7 } }, back: { serial: 'B' } },
 	};
+
 	expect(diffOverrides(robot, overrides)).toStrictEqual([
 		{ path: 'cameras.front.serial', before: 'A', after: null },
 		{ path: 'cameras.front.port', before: undefined, after: 'usb1' },
@@ -41,6 +43,7 @@ test('diffOverrides pairs leaf overrides with robot values', () => {
 test('overridesFor removes robot keys missing from the target', () => {
 	const robot = { ignored_tags: [3], cameras: { front: { serial: 'A', required: true }, back: { serial: 'B' } } };
 	const target = { cameras: { front: { serial: 'C' } } };
+
 	expect(overridesFor(robot, target)).toStrictEqual({
 		ignored_tags: null,
 		cameras: { back: null, front: { required: null, serial: 'C' } },
