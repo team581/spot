@@ -24,14 +24,19 @@ test('live viewers share a topic until the last one leaves', async ({ onTestFini
 		received++;
 	});
 	const stop = subscribePoses('Front', second);
+
 	expect(sockets).toHaveLength(1);
+
 	const primary = { x: 1, y: 2, z: 3, roll: 0, pitch: 0, yaw: 0 };
 	const data = new TextEncoder().encode(JSON.stringify({ estimate: { primary } })).buffer;
 	sockets[0].dispatchEvent(new MessageEvent('message', { data }));
 	leave();
+
 	expect(closes).toBe(0);
+
 	sockets[0].dispatchEvent(new MessageEvent('message', { data }));
 	stop();
+
 	expect(received).toBe(1);
 	expect(second).toHaveBeenCalledTimes(2);
 	expect(closes).toBe(1);

@@ -6,6 +6,7 @@ test('a mount is expressed in the pinned robot frame, including the lever arm fr
 	const pin = new Matrix4().makeRotationZ(Math.PI / 2).setPosition(4, 3, 0);
 	const target = new Matrix4().makeRotationZ(Math.PI).setPosition(4, 3.02, 0.01);
 	const mount = { x: 0.3, y: 0.1, z: 0.4, roll: 12, pitch: -20, yaw: 10 };
+
 	expect(correctedMount(pin, target, mount)).toStrictEqual({
 		x: -0.08,
 		y: 0.3,
@@ -22,10 +23,13 @@ const samples = Array.from({ length: 10 }, (_, i) => ({ ...pose, yaw: i % 2 === 
 
 test('averaging across the yaw wrap keeps a backward-facing camera facing backward', () => {
 	const result = stationaryPose(samples);
+
 	expect(result).toBeInstanceOf(Matrix4);
+
 	if (typeof result === 'string') {
 		throw new TypeError(result);
 	}
+
 	expect(result.elements[0]).toBeCloseTo(-1, 8);
 });
 
